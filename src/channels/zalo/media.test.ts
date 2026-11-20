@@ -47,6 +47,24 @@ describe("ảnh / file khách gửi: đọc tin Zalo", () => {
     await b.flush("g\u0000s");
     expect(out[0]).toMatchObject({ isText: false, text: "admin ơi cái này giá bao nhiêu", nonText: "readable" });
   });
+
+  it("sticker + ảnh + chữ (như khách thật hay gửi): vẫn là đọc được; có tin thoại thì không", async () => {
+    const out: InboundEvent[] = [];
+    const b = new MessageBatcher(10, (m) => void out.push(m));
+    const base = { threadId: "u", threadType: "user" as const, senderId: "u", displayName: "", isSelf: false, mentions: [], receivedAt: 1 };
+    b.push({ ...base, messageId: "1", text: null, isText: false, msgType: "chat.sticker" });
+    b.push({ ...base, messageId: "2", text: null, isText: false, msgType: "chat.photo", attachment: { kind: "image", url: "https://a", name: "", size: 0 } });
+    b.push({ ...base, messageId: "3", text: "Bạn có dạy cái này k", isText: true, msgType: "webchat" });
+    await b.flush("u\u0000u");
+    expect(out[0]).toMatchObject({ text: "Bạn có dạy cái này k", nonText: "readable" });
+    b.push({ ...base, messageId: "4", text: null, isText: false, msgType: "chat.sticker" });
+    await b.flush("u\u0000u");
+    expect(out[1]).toMatchObject({ text: null, nonText: "sticker" });
+    b.push({ ...base, messageId: "5", text: null, isText: false, msgType: "chat.voice" });
+    b.push({ ...base, messageId: "6", text: null, isText: false, msgType: "chat.photo", attachment: { kind: "image", url: "https://a", name: "", size: 0 } });
+    await b.flush("u\u0000u");
+    expect(out[2]).toMatchObject({ nonText: "other" });
+  });
 });
 
 describe("ảnh / file khách gửi: tải về", () => {

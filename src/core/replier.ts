@@ -314,7 +314,7 @@ export class Replier {
         content = `[File khách gửi: "${a.name}"]`;
         if (showFile.has(i)) content += `\n<noi_dung_file ten="${a.name.replace(/"/g, "'")}">\n${a.text}\n</noi_dung_file>`;
         else if (a.error) content += ` (không đọc được: ${a.error})`;
-      } else content = m.text ?? `[${m.kind.includes("photo") ? "ảnh" : "nội dung không phải chữ"}]`;
+      } else content = m.text ?? `[${m.kind.includes("photo") ? "ảnh" : /sticker|gif/i.test(m.kind) ? "sticker" : "nội dung không phải chữ"}]`;
       if (isGroup && role === "user" && m.sender_name) content = `${m.sender_name}: ${content}`;
       const last = out[out.length - 1];
       if (last && last.role === role) {

@@ -27,14 +27,28 @@ export interface InboundEvent {
   receivedAt: number;
   /** Ảnh hoặc file kèm tin (chỉ chat.photo / share.file): đường tải của Zalo, tên file, cỡ (byte, 0 = không rõ). */
   attachment?: InboundAttachment;
-  /** Tin gộp có phần không phải chữ: "readable" = toàn ảnh / file trợ lý đọc được, "other" = có sticker, tin thoại, video… */
-  nonText?: "readable" | "other";
+  /**
+   * Tin gộp có phần không phải chữ: "readable" = có ảnh / file trợ lý đọc được (sticker kèm theo thì bỏ qua),
+   * "sticker" = chỉ sticker / ảnh động, "other" = có tin thoại, video… trợ lý chưa đọc được.
+   */
+  nonText?: NonText;
 }
 
+export type NonText = "readable" | "sticker" | "other";
+const isSticker = (msgType: string) => /sticker|gif/i.test(msgType);
+
 /** Phần không phải chữ của tin: null = toàn chữ. */
-export function nonTextKind(e: InboundEvent): "readable" | "other" | null {
+export function nonTextKind(e: InboundEvent): NonText | null {
   if (e.isText) return null;
-  return e.nonText ?? (e.attachment ? "readable" : "other");
+  return e.nonText ?? (e.attachment ? "readable" : isSticker(e.msgType) ? "sticker" : "other");
+}
+
+/** Gộp phần không phải chữ của nhiều tin: có thứ chưa đọc được thì "other"; có ảnh / file thì "readable"; còn lại là sticker. */
+export function mergeNonText(events: InboundEvent[]): NonText | undefined {
+  const kinds = events.map(nonTextKind).filter((k): k is NonText => k !== null);
+  if (!kinds.length) return undefined;
+  if (kinds.includes("other")) return "other";
+  return kinds.includes("readable") ? "readable" : "sticker";
 }
 
 export interface InboundAttachment {
@@ -317,7 +331,7 @@ export class MessageBatcher {
       text: allText ? texts.join("\n") : texts.length ? texts.join("\n") : null,
       isText: allText,
       mentions: [...new Set(events.flatMap((e) => e.mentions))],
-      nonText: allText ? undefined : events.every((e) => e.isText || nonTextKind(e) === "readable") ? "readable" : "other",
+      nonText: allText ? undefined : mergeNonText(events),
     };
     await this.onFlush(merged, events);
   }

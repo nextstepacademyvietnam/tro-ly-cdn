@@ -162,6 +162,8 @@ export function decide(i: PolicyInput): Decision {
   if (!isGroup && text && isExactly(text, OPT_OUT)) return { act: "opt_out" };
 
   // Ảnh / file (PDF, Word, txt, csv): trợ lý xem được nên trả lời. Sticker, tin thoại, video…: như cũ.
+  // Chỉ sticker, không chữ: không cần trả lời (trước đây bị chuyển người thật 24 giờ). Sticker kèm chữ / ảnh thì trả lời phần kia.
+  if (media === "sticker" && !text) return { act: "skip", reason: "Khách chỉ gửi sticker" };
   if (media === "other") {
     return isGroup ? { act: "skip", reason: "Nội dung không phải chữ trong nhóm" } : { act: "handoff", profile, reason: "Khách gửi tin thoại / video / nội dung trợ lý chưa đọc được" };
   }

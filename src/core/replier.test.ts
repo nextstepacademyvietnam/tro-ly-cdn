@@ -94,6 +94,9 @@ describe("luật hệ thống trước khi gọi AI", () => {
     const photo = { kind: "image" as const, url: "https://p/a", name: "", size: 0 };
     expect(decide(base({ event: ev({ isText: false, text: null, msgType: "chat.photo", attachment: photo }) })).act).toBe("reply");
     expect(decide(base({ event: ev({ isText: false, text: null, msgType: "chat.voice" }) }))).toMatchObject({ act: "handoff" });
+    // Chỉ sticker: im, không chuyển người thật; sticker kèm chữ: trả lời.
+    expect(decide(base({ event: ev({ isText: false, text: null, msgType: "chat.sticker" }) }))).toMatchObject({ act: "skip", reason: expect.stringMatching(/sticker/) });
+    expect(decide(base({ event: ev({ isText: false, text: "Bạn có dạy cái này k", nonText: "readable" }) })).act).toBe("reply");
     const g = { thread_id: "9", thread_type: "group" as const, assigned_profile_id: null, assigned_off: 0, handoff_until: 0 };
     const gev = (o: Partial<InboundEvent>) => ev({ threadId: "9", threadType: "group", senderId: "u5", ...o });
     expect(decide(base({ conv: g, event: gev({ isText: false, text: null, attachment: photo }) })).act).toBe("skip");
