@@ -1,5 +1,20 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { type Engine, type EngineConfig, EngineError, type GenerateRequest } from "./types.js";
+import { type ChatMessage, type Engine, type EngineConfig, EngineError, type GenerateRequest, readImage } from "./types.js";
+
+/** Tin có ảnh → khối ảnh base64 trước, chữ sau (đúng thứ tự "[Ảnh 1]", "[Ảnh 2]"…). */
+export function toAnthropicMessages(messages: ChatMessage[]) {
+  return messages.map((m) => {
+    const imgs = (m.images ?? []).map(readImage).filter((x): x is { mime: string; data: string } => x !== null);
+    if (!imgs.length) return { role: m.role, content: m.content };
+    return {
+      role: m.role,
+      content: [
+        ...imgs.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as "image/jpeg", data: i.data } })),
+        { type: "text" as const, text: m.content },
+      ],
+    };
+  });
+}
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 
@@ -20,7 +35,7 @@ export class AnthropicApiEngine implements Engine {
           model: this.cfg.model || DEFAULT_ANTHROPIC_MODEL,
           max_tokens: 16000,
           ...(req.system ? { system: req.system } : {}),
-          messages: req.messages,
+          messages: toAnthropicMessages(req.messages),
           // Bộ lọc an toàn từ chối thì tự chuyển sang model dự phòng phù hợp.
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",

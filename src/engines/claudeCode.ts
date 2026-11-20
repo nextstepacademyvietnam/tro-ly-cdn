@@ -4,9 +4,36 @@ import {
   type EngineConfig,
   EngineError,
   type GenerateRequest,
+  allImages,
   engineSandboxDir,
   flattenConversation,
+  readImage,
 } from "./types.js";
+import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+
+/**
+ * Hội thoại có ảnh: gửi một tin "user" dạng khối (ảnh base64 + chữ đã gộp) qua chế độ nhập luồng của SDK;
+ * không có ảnh thì gửi chuỗi như cũ. Công cụ vẫn tắt hết: Claude chỉ nhìn ảnh, không đọc file nào trên máy.
+ */
+export function claudePrompt(req: GenerateRequest): string | AsyncIterable<SDKUserMessage> {
+  const text = flattenConversation(req.messages);
+  const imgs = allImages(req.messages).map(readImage).filter((x): x is { mime: string; data: string } => x !== null);
+  if (!imgs.length) return text;
+  const message: SDKUserMessage = {
+    type: "user",
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        ...imgs.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as "image/jpeg", data: i.data } })),
+        { type: "text" as const, text },
+      ],
+    },
+  } as SDKUserMessage;
+  return (async function* () {
+    yield message;
+  })();
+}
 
 /**
  * Dùng gói Claude (Pro/Max) qua chính Claude Code mà chủ máy đã cài và tự đăng nhập
@@ -28,7 +55,7 @@ export class ClaudeCodeEngine implements Engine {
 
     try {
       const stream = query({
-        prompt: flattenConversation(req.messages),
+        prompt: claudePrompt(req),
         options: {
           systemPrompt: req.system ?? "",
           tools: [],

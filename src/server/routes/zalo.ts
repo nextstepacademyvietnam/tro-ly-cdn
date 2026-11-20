@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { parseStoredAttachment } from "../../channels/zalo/media.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AccountManager } from "../../channels/zalo/accounts.js";
 import { type ProfileStore, resolveProfile } from "../../core/profiles.js";
@@ -227,7 +230,27 @@ export function registerAccountRoutes(
     const conv = s.inbox.conversation(req.params.id);
     if (!conv) return reply.code(404).send({ error: "Không có hội thoại này" });
     s.inbox.markRead(req.params.id);
-    return { conversation: conv, messages: s.inbox.messages(req.params.id) };
+    // Ảnh / file khách gửi: trả loại, tên, cỡ, đã đọc được chữ chưa (không gửi cả nội dung file về trình duyệt).
+    const messages = s.inbox.messages(req.params.id).map(({ attachment, ...m }) => {
+      const a = parseStoredAttachment(attachment);
+      return a
+        ? { ...m, attachment: { kind: a.kind, name: a.name, size: a.size, hasFile: Boolean(a.file), hasText: Boolean(a.text), error: a.error ?? "" } }
+        : m;
+    });
+    return { conversation: conv, messages };
+  });
+
+  // Mở ảnh / file khách gửi đã tải về máy (chỉ của tài khoản đang chọn: ?account=<id> dùng được cho thẻ <img>).
+  app.get<{ Params: { id: string } }>("/api/zalo/messages/:id/file", async (req, reply) => {
+    const s = svc(req);
+    const m = s.inbox.message(Number(req.params.id));
+    const a = parseStoredAttachment(m?.attachment);
+    if (!m || !a?.file || path.basename(a.file) !== a.file) return reply.code(404).send({ error: "Không có ảnh / file này" });
+    const file = path.join(s.mediaDir, a.file);
+    if (!fs.existsSync(file)) return reply.code(404).send({ error: "File đã bị dọn (chỉ giữ 30 ngày)" });
+    reply.header("cache-control", "private, max-age=86400").type(a.kind === "image" ? a.mime : "application/octet-stream");
+    if (a.kind === "file") reply.header("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(a.name || a.file)}`);
+    return reply.send(fs.createReadStream(file));
   });
 
   app.post<{ Params: { id: string }; Body: { text?: string } }>("/api/zalo/conversations/:id/send", async (req, reply) => {

@@ -9,6 +9,9 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- **Trợ lý xem được ảnh và đọc được file khách gửi**: khách gửi ảnh (sản phẩm, ảnh chụp màn hình, hoá đơn) hay file PDF, Word (.docx), txt, csv, trợ lý đọc rồi trả lời đúng điều khách hỏi, thay vì chỉ thấy "[Ảnh]" và chuyển cho bạn như trước. Dùng được với gói Claude, gói ChatGPT và API key (model không xem được ảnh thì trợ lý vẫn biết khách có gửi ảnh). Ảnh chuyển khoản, biên lai, chứng từ thanh toán: trợ lý không xác nhận đã nhận tiền mà chuyển cho bạn kiểm tra. Trong nhóm, trợ lý chỉ xem ảnh, file khi được gọi. Hộp thư hiện ảnh thu nhỏ (bấm mở to) và tên file kèm trạng thái đã đọc được chưa. Ảnh, file tải về máy giữ 30 ngày; ảnh trên 5 MB, file trên 10 MB, file Excel và tin thoại, video chưa đọc được.
+
 ## [0.3.0] - 2026-11-20
 
 ### Mới

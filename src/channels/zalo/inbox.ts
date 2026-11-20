@@ -43,6 +43,8 @@ export interface MessageRow {
   text: string | null;
   kind: string;
   created_at: number;
+  /** JSON của ảnh / file đã tải về (xem `MessageAttachment`); '' = không có. */
+  attachment?: string;
 }
 
 /** Hộp thư Zalo của MỘT tài khoản, lưu trong SQLite (chỉ trên máy chạy app). */
@@ -95,6 +97,18 @@ export class Inbox {
     const preview = text ?? describeNonText(event.msgType);
     this.touchConversation(event.threadId, event.threadType, preview, event.receivedAt, event.isSelf ? 0 : 1, opts.conversationName);
     return true;
+  }
+
+  /** Ghi ảnh / file đã tải về cho tin vừa nhận (tìm theo mã tin Zalo). */
+  setAttachment(threadId: string, zaloMsgId: string, json: string): void {
+    this.db
+      .prepare("UPDATE messages SET attachment = ? WHERE account_id = ? AND thread_id = ? AND zalo_msg_id = ?")
+      .run(json, this.accountId, threadId, zaloMsgId);
+  }
+
+  /** Một tin theo id (để tải ảnh / file đính kèm). */
+  message(id: number): MessageRow | undefined {
+    return this.db.prepare("SELECT * FROM messages WHERE account_id = ? AND id = ?").get(this.accountId, id) as MessageRow | undefined;
   }
 
   recordOutbound(

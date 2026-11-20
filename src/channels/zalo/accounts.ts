@@ -67,6 +67,7 @@ export class AccountManager {
     return {
       accountId: id,
       inbox: svc.inbox,
+      mediaDir: svc.mediaDir,
       ownId: () => svc.channel.getStatus().ownId ?? this.row(id)?.own_id ?? "",
       ownerName: () => svc.channel.getStatus().ownName || this.row(id)?.name || "chủ tài khoản",
       isConnected: () => svc.isConnected(),

@@ -25,6 +25,53 @@ export interface InboundEvent {
   /** Tin này trả lời (trích dẫn) tin của ai — dùng để biết khách đang reply trợ lý. */
   quoteOwnerId?: string;
   receivedAt: number;
+  /** Ảnh hoặc file kèm tin (chỉ chat.photo / share.file): đường tải của Zalo, tên file, cỡ (byte, 0 = không rõ). */
+  attachment?: InboundAttachment;
+  /** Tin gộp có phần không phải chữ: "readable" = toàn ảnh / file trợ lý đọc được, "other" = có sticker, tin thoại, video… */
+  nonText?: "readable" | "other";
+}
+
+/** Phần không phải chữ của tin: null = toàn chữ. */
+export function nonTextKind(e: InboundEvent): "readable" | "other" | null {
+  if (e.isText) return null;
+  return e.nonText ?? (e.attachment ? "readable" : "other");
+}
+
+export interface InboundAttachment {
+  kind: "image" | "file";
+  url: string;
+  name: string;
+  size: number;
+}
+
+/**
+ * Ảnh / file khách gửi: Zalo để trong data.content dạng đối tượng { href, title, params (chuỗi JSON) }.
+ * Ảnh lấy bản nét (params.hd) nếu có. Link, danh thiếp, sticker… không tính.
+ */
+export function parseAttachment(msgType: string, content: unknown): InboundAttachment | undefined {
+  if (!content || typeof content !== "object") return undefined;
+  const c = content as { href?: unknown; title?: unknown; params?: unknown };
+  let params: Record<string, unknown> = {};
+  if (typeof c.params === "string") {
+    try {
+      params = JSON.parse(c.params) as Record<string, unknown>;
+    } catch {
+      params = {};
+    }
+  } else if (c.params && typeof c.params === "object") params = c.params as Record<string, unknown>;
+  const href = typeof c.href === "string" ? c.href : "";
+  const t = msgType.toLowerCase();
+  if (t === "chat.photo") {
+    const hd = typeof params.hd === "string" && /^https?:\/\//.test(params.hd) ? params.hd : "";
+    const url = hd || href;
+    return /^https?:\/\//.test(url) ? { kind: "image", url, name: "", size: Number(params.fileSize) || 0 } : undefined;
+  }
+  if (t === "share.file") {
+    if (!/^https?:\/\//.test(href)) return undefined;
+    const name = typeof c.title === "string" && c.title.trim() ? c.title.trim() : `tep.${String(params.fileExt ?? "bin")}`;
+    return { kind: "file", url: href, name, size: Number(params.fileSize) || 0 };
+  }
+  return undefined;
 }
 
 export class OperationTimeoutError extends Error {
@@ -180,6 +227,7 @@ export function normalizeMessage(message: RawMessage, now = Date.now()): Inbound
     msgType: String(data.msgType ?? ""),
     quoteOwnerId: (data.quote as { ownerId?: unknown } | undefined)?.ownerId ? String((data.quote as { ownerId?: unknown }).ownerId) : undefined,
     receivedAt: Number(data.ts) > 0 ? Number(data.ts) : now,
+    attachment: content === null ? parseAttachment(String(data.msgType ?? ""), data.content) : undefined,
   };
 }
 
@@ -262,11 +310,14 @@ export class MessageBatcher {
     if (!events.length) return;
     const last = events[events.length - 1];
     const allText = events.every((e) => e.isText && typeof e.text === "string");
+    // Có ảnh / file kèm chữ (VD ảnh sản phẩm + "cái này giá bao nhiêu"): vẫn giữ phần chữ để biết khách có gọi trợ lý không.
+    const texts = events.map((e) => (e.isText ? e.text : null)).filter((t): t is string => Boolean(t));
     const merged: InboundEvent = {
       ...last,
-      text: allText ? events.map((e) => e.text).filter(Boolean).join("\n") : null,
+      text: allText ? texts.join("\n") : texts.length ? texts.join("\n") : null,
       isText: allText,
       mentions: [...new Set(events.flatMap((e) => e.mentions))],
+      nonText: allText ? undefined : events.every((e) => e.isText || nonTextKind(e) === "readable") ? "readable" : "other",
     };
     await this.onFlush(merged, events);
   }

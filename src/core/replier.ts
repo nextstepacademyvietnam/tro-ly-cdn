@@ -1,9 +1,12 @@
+import path from "node:path";
 import type { Inbox } from "../channels/zalo/inbox.js";
 import { type InboundEvent, MessageBatcher, type ThreadType, isOwnerCommandChannel } from "../channels/zalo/protocol.js";
 import type { ChatMessage, Engine } from "../engines/index.js";
+import type { ChatImage } from "../engines/types.js";
 import type { AssistantStore, Draft } from "./assistantStore.js";
 import { type Profile, type ProfileStore, resolveProfile } from "./profiles.js";
 import { HANDOFF_MS, decide, fold, frameSystemPrompt, parseReply, DEFAULT_CALL_WORDS } from "./replyPolicy.js";
+import { parseStoredAttachment } from "../channels/zalo/media.js";
 import { DEFAULT_SEND_LIMITS, type SendLimits } from "./sendLimits.js";
 
 /** Những gì bộ trả lời cần từ một tài khoản Zalo (tách ra để test không cần Zalo thật). */
@@ -20,6 +23,8 @@ export interface ReplierAccount {
   setLabel(threadId: string, type: ThreadType, target: string | null, exclusive: string[]): Promise<unknown>;
   /** Cách gọi một người (anh / chị / bạn) theo giới tính đã lưu. */
   salutation(userId: string): "anh" | "chị" | "bạn";
+  /** Thư mục ảnh / file khách gửi đã tải về (không có thì AI chỉ thấy nhãn "[Ảnh]"). */
+  mediaDir?: string;
 }
 
 export interface ReplierOptions {
@@ -32,6 +37,9 @@ export interface ReplierOptions {
 }
 
 const HISTORY = 30;
+/** Đưa cho AI tối đa bấy nhiêu ảnh gần nhất và chữ của bấy nhiêu file gần nhất (ảnh / file cũ hơn chỉ còn nhãn). */
+export const HISTORY_IMAGES = 4;
+export const HISTORY_FILES = 2;
 /** Trần tự gửi cho một hội thoại: quá ngần này tin trợ lý tự gửi trong 1 giờ / 24 giờ thì chuyển sang soạn nháp. */
 /** Mức mặc định (giữ để test cũ dùng); giá trị thật lấy theo nick qua `limits`. */
 export const AUTO_CAP_HOUR = DEFAULT_SEND_LIMITS.privateHour;
@@ -280,14 +288,40 @@ export class Replier {
 
   private history(acc: ReplierAccount, threadId: string, isGroup: boolean): ChatMessage[] {
     const out: ChatMessage[] = [];
-    for (const m of acc.inbox.messages(threadId, HISTORY)) {
+    const rows = acc.inbox.messages(threadId, HISTORY);
+    // Chỉ ảnh / file gần nhất được đưa nguyên cho AI (đỡ chậm, đỡ tốn lượt); cũ hơn chỉ còn nhãn.
+    const atts = rows.map((m) => (m.direction === "in" ? parseStoredAttachment(m.attachment) : null));
+    const showImg = new Set<number>();
+    const showFile = new Set<number>();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const a = atts[i];
+      if (a?.kind === "image" && a.file && !a.error && showImg.size < HISTORY_IMAGES && acc.mediaDir) showImg.add(i);
+      if (a?.kind === "file" && a.text && showFile.size < HISTORY_FILES) showFile.add(i);
+    }
+    let imgNo = 0;
+    rows.forEach((m, i) => {
       const role = m.direction === "in" ? "user" : "assistant";
-      let content = m.text ?? `[${m.kind.includes("photo") ? "ảnh" : "nội dung không phải chữ"}]`;
+      const a = atts[i];
+      let images: ChatImage[] | undefined;
+      let content: string;
+      if (a?.kind === "image") {
+        if (showImg.has(i)) {
+          imgNo++;
+          content = `[Ảnh ${imgNo} khách gửi, xem ảnh đính kèm]`;
+          images = [{ path: path.join(acc.mediaDir!, a.file), mime: a.mime }];
+        } else content = a.error ? `[ảnh khách gửi, không xem được: ${a.error}]` : "[ảnh khách gửi trước đó]";
+      } else if (a?.kind === "file") {
+        content = `[File khách gửi: "${a.name}"]`;
+        if (showFile.has(i)) content += `\n<noi_dung_file ten="${a.name.replace(/"/g, "'")}">\n${a.text}\n</noi_dung_file>`;
+        else if (a.error) content += ` (không đọc được: ${a.error})`;
+      } else content = m.text ?? `[${m.kind.includes("photo") ? "ảnh" : "nội dung không phải chữ"}]`;
       if (isGroup && role === "user" && m.sender_name) content = `${m.sender_name}: ${content}`;
       const last = out[out.length - 1];
-      if (last && last.role === role) last.content += `\n${content}`;
-      else out.push({ role, content });
-    }
+      if (last && last.role === role) {
+        last.content += `\n${content}`;
+        if (images) last.images = [...(last.images ?? []), ...images];
+      } else out.push(images ? { role, content, images } : { role, content });
+    });
     while (out.length && out[0].role !== "user") out.shift();
     return out;
   }

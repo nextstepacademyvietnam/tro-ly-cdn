@@ -7,6 +7,32 @@ export type EngineKind = "claude-code" | "codex" | "openai-compatible" | "anthro
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  /** Ảnh khách gửi kèm lượt này (file trên máy). Chữ trong `content` đã có nhãn "[Ảnh 1]"… ứng với thứ tự ảnh. */
+  images?: ChatImage[];
+}
+
+export interface ChatImage {
+  path: string;
+  mime: string;
+}
+
+/** Mọi ảnh trong hội thoại, theo thứ tự xuất hiện. */
+export function allImages(messages: ChatMessage[]): ChatImage[] {
+  return messages.flatMap((m) => m.images ?? []);
+}
+
+/** Đọc ảnh thành base64; file đã bị xoá thì bỏ qua (AI vẫn thấy nhãn "[Ảnh n]" trong chữ). */
+export function readImage(img: ChatImage): { mime: string; data: string } | null {
+  try {
+    return { mime: img.mime, data: fs.readFileSync(img.path).toString("base64") };
+  } catch {
+    return null;
+  }
+}
+
+/** Bỏ ảnh, giữ chữ (nhà cung cấp không xem được ảnh). */
+export function withoutImages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map(({ role, content }) => ({ role, content }));
 }
 
 export interface GenerateRequest {

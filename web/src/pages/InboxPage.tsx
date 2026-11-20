@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
+  FileText,
   ChevronDown,
   Clock,
   Hand,
@@ -18,7 +19,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { type Account, type BotState, type Draft, type Profile, api } from "../api";
+import { type Account, type BotState, type Draft, type Profile, api, getCurrentAccount } from "../api";
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { CareSection } from "../care/CareSection";
 import { CrmSection } from "../crm/CrmSection";
@@ -59,6 +60,8 @@ interface Message {
   text: string | null;
   kind: string;
   created_at: number;
+  /** Ảnh / file khách gửi đã tải về máy. */
+  attachment?: { kind: "image" | "file"; name: string; size: number; hasFile: boolean; hasText: boolean; error: string };
 }
 type LabelValue = number | "off" | null;
 type BotFilter = "all" | "none" | "off" | number;
@@ -732,7 +735,7 @@ function Thread({
           <div key={m.id} className={m.direction === "out" ? "msg me" : "msg"}>
             <div className="msg-bubble">
               {conversation.thread_type === "group" && m.direction === "in" && m.sender_name && <div className="msg-sender">{m.sender_name}</div>}
-              {m.text ?? <em title={m.kind}>{kindText(m.kind)}</em>}
+              {m.attachment ? <AttachmentView id={m.id} a={m.attachment} /> : (m.text ?? <em title={m.kind}>{kindText(m.kind)}</em>)}
               <div className="msg-meta">
                 {m.kind === "scheduled" ? "Lịch hẹn · " : m.source === "ai" ? "Trợ lý · " : m.source === "owner" ? "Bạn · " : ""}
                 {shortTime(m.created_at)}
@@ -783,6 +786,39 @@ function Thread({
         </form>
       </div>
     </div>
+  );
+}
+
+const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** Ảnh / file khách gửi trong bong bóng tin: ảnh hiện nhỏ (bấm mở to), file hiện tên + cỡ + trợ lý đã đọc được chưa. */
+function AttachmentView({ id, a }: { id: number; a: NonNullable<Message["attachment"]> }) {
+  const url = `/api/zalo/messages/${id}/file?account=${getCurrentAccount() ?? ""}`;
+  if (a.kind === "image") {
+    if (!a.hasFile) return <em className="msg-att-note">[Ảnh] {a.error ? `· trợ lý không xem được: ${a.error}` : ""}</em>;
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="msg-img" title="Mở ảnh cỡ lớn">
+        <img src={url} alt="Ảnh khách gửi" loading="lazy" />
+      </a>
+    );
+  }
+  return (
+    <span className="msg-file">
+      <FileText aria-hidden />
+      <span className="msg-file-main">
+        {a.hasFile ? (
+          <a href={url} className="msg-file-name">
+            {a.name || "Tệp"}
+          </a>
+        ) : (
+          <span className="msg-file-name">{a.name || "Tệp"}</span>
+        )}
+        <span className="msg-att-note">
+          {a.size ? `${fileSize(a.size)} · ` : ""}
+          {a.hasText ? "trợ lý đã đọc nội dung" : a.error ? `trợ lý chưa đọc được: ${a.error}` : "trợ lý chưa đọc được"}
+        </span>
+      </span>
+    </span>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   type EngineConfig,
   EngineError,
   type GenerateRequest,
+  allImages,
   engineSandboxDir,
   flattenConversation,
 } from "./types.js";
@@ -21,10 +22,7 @@ export class CodexEngine implements Engine {
     const instructions = req.system ? `<vai_tro>\n${req.system}\n</vai_tro>\n\n` : "";
     const prompt = instructions + flattenConversation(req.messages);
     // --ignore-user-config: bỏ MCP/model/ghi nhớ trong ~/.codex/config.toml của chủ máy (đăng nhập vẫn giữ).
-    const args = [
-      "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-      "--sandbox", "read-only", "--cd", engineSandboxDir(),
-    ];
+    const args = codexArgs(req, engineSandboxDir());
     if (this.cfg.model) args.push("--model", this.cfg.model);
     args.push("-"); // đọc prompt từ stdin: tránh lỗi trích dẫn và giới hạn độ dài dòng lệnh
 
@@ -34,6 +32,14 @@ export class CodexEngine implements Engine {
     });
     return parseCodexJsonl(stdout);
   }
+}
+
+/** Đối số cho `codex exec`. Ảnh khách gửi đi qua --image (mỗi ảnh một cờ, đặt trước cờ khác để không nuốt nhầm "-"). */
+export function codexArgs(req: GenerateRequest, sandbox: string): string[] {
+  const args = ["exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config"];
+  for (const img of allImages(req.messages)) args.push("--image", img.path);
+  args.push("--sandbox", "read-only", "--cd", sandbox);
+  return args;
 }
 
 /** Lấy tin trả lời cuối cùng từ luồng sự kiện JSONL của `codex exec --json`. */

@@ -90,6 +90,18 @@ describe("luật hệ thống trước khi gọi AI", () => {
     expect(decide(base({ conv: { ...g, group_auto: 0 }, event: gev({ text: "Lịch học thế nào ạ?" }) })).act).toBe("skip");
   });
 
+  it("ảnh / file đọc được: chat riêng trả lời, nhóm trả lời khi được gọi; sticker, tin thoại như cũ", () => {
+    const photo = { kind: "image" as const, url: "https://p/a", name: "", size: 0 };
+    expect(decide(base({ event: ev({ isText: false, text: null, msgType: "chat.photo", attachment: photo }) })).act).toBe("reply");
+    expect(decide(base({ event: ev({ isText: false, text: null, msgType: "chat.voice" }) }))).toMatchObject({ act: "handoff" });
+    const g = { thread_id: "9", thread_type: "group" as const, assigned_profile_id: null, assigned_off: 0, handoff_until: 0 };
+    const gev = (o: Partial<InboundEvent>) => ev({ threadId: "9", threadType: "group", senderId: "u5", ...o });
+    expect(decide(base({ conv: g, event: gev({ isText: false, text: null, attachment: photo }) })).act).toBe("skip");
+    expect(decide(base({ conv: g, event: gev({ isText: false, text: "cái này giá sao ạ", mentions: [OWN], nonText: "readable" }) })).act).toBe("reply");
+    // Ảnh kèm chữ nói chuyện tiền: vẫn chuyển người thật.
+    expect(decide(base({ event: ev({ isText: false, text: "em chuyển khoản rồi nhé", nonText: "readable" }) }))).toMatchObject({ act: "handoff" });
+  });
+
   it("chuyển người thật theo chủ đề, có và không dấu; ảnh trong chat riêng cũng chuyển", () => {
     expect(decide(base({ event: ev({ text: "Chị chuyển khoản rồi nhé em" }) }))).toMatchObject({ act: "handoff", reason: "Liên quan tiền đã chuyển" });
     expect(decide(base({ event: ev({ text: "toi muon khieu nai" }) }))).toMatchObject({ act: "handoff", reason: "Khiếu nại / đòi tiền" });
@@ -111,7 +123,7 @@ describe("luật hệ thống trước khi gọi AI", () => {
   });
 });
 
-function setup(opts: { reply?: string | Error; sendMode?: "draft" | "auto"; connected?: boolean } = {}) {
+function setup(opts: { reply?: string | Error; sendMode?: "draft" | "auto"; connected?: boolean; mediaDir?: string } = {}) {
   const db = openDb(":memory:");
   const inbox = new Inbox(db, 1);
   const profiles = new ProfileStore(db);
@@ -139,6 +151,7 @@ function setup(opts: { reply?: string | Error; sendMode?: "draft" | "auto"; conn
       labelWrites.push({ thread, target });
     },
     salutation: (userId) => (userId === "u1" ? "chị" : "bạn"),
+    mediaDir: opts.mediaDir,
   };
   const engine: Engine = {
     kind: "codex",
@@ -328,5 +341,37 @@ describe("luồng trả lời", () => {
     expect(t.calls).toHaveLength(0);
     cmd("trợ lý chạy lại");
     expect(t.store.isPaused(1)).toBe(false);
+  });
+});
+
+describe("ảnh / file khách gửi trong lịch sử đưa cho AI", () => {
+  it("ảnh gần nhất đi kèm tin (có nhãn [Ảnh n]), chữ trong file nằm trong <noi_dung_file>; khung có luật chứng từ tiền", async () => {
+    const fsm = await import("node:fs");
+    const osm = await import("node:os");
+    const pm = await import("node:path");
+    const dir = fsm.mkdtempSync(pm.join(osm.tmpdir(), "cdn-rep-"));
+    fsm.writeFileSync(pm.join(dir, "p1.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
+    const t = setup({ mediaDir: dir });
+    t.inbox.recordInbound(ev({ messageId: "f1", isText: false, text: null, msgType: "share.file", receivedAt: NOW - 3000 }));
+    t.inbox.setAttachment("u1", "f1", JSON.stringify({ kind: "file", file: "f1.txt", name: "don.txt", mime: "", size: 9, text: "3 áo size M" }));
+    t.inbox.recordInbound(ev({ messageId: "p1", isText: false, text: null, msgType: "chat.photo", receivedAt: NOW - 2000 }));
+    t.inbox.setAttachment("u1", "p1", JSON.stringify({ kind: "image", file: "p1.jpg", name: "", mime: "image/jpeg", size: 3 }));
+    await t.receive(ev({ text: "Mẫu này còn không ạ", receivedAt: NOW - 1000 }));
+    const last = t.calls[0].messages.at(-1)!;
+    expect(last.content).toContain('<noi_dung_file ten="don.txt">\n3 áo size M\n</noi_dung_file>');
+    expect(last.content).toContain("[Ảnh 1 khách gửi");
+    expect(last.content).toContain("Mẫu này còn không ạ");
+    expect(last.images).toEqual([{ path: pm.join(dir, "p1.jpg"), mime: "image/jpeg" }]);
+    expect(t.calls[0].system).toMatch(/biên lai, ảnh chụp chuyển khoản/);
+  });
+
+  it("không có thư mục ảnh hoặc tải lỗi: AI chỉ thấy nhãn, không có ảnh đính kèm", async () => {
+    const t = setup();
+    t.inbox.recordInbound(ev({ messageId: "p2", isText: false, text: null, msgType: "chat.photo", receivedAt: NOW - 2000 }));
+    t.inbox.setAttachment("u1", "p2", JSON.stringify({ kind: "image", file: "", name: "", mime: "", size: 0, error: "Zalo trả lỗi 404 khi tải" }));
+    await t.receive(ev({ text: "Chị gửi ảnh rồi đó", receivedAt: NOW - 1000 }));
+    const last = t.calls[0].messages.at(-1)!;
+    expect(last.content).toContain("không xem được: Zalo trả lỗi 404");
+    expect(last.images).toBeUndefined();
   });
 });

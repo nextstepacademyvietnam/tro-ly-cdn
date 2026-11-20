@@ -103,13 +103,13 @@ describe("gom tin liên tiếp", () => {
     vi.useRealTimers();
   });
 
-  it("có ảnh xen giữa thì không ghép chữ", async () => {
+  it("có ảnh xen giữa: vẫn giữ phần chữ, đánh dấu có nội dung không phải chữ", async () => {
     const out: InboundEvent[] = [];
     const b = new MessageBatcher(10, (m) => void out.push(m));
     b.push(ev("1", "đây"));
     b.push(ev("2", null));
     await b.flush("t\u0000s");
-    expect(out[0]).toMatchObject({ isText: false, text: null });
+    expect(out[0]).toMatchObject({ isText: false, text: "đây", nonText: "other" });
   });
 });
 

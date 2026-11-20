@@ -487,6 +487,8 @@ const MIGRATIONS: string[] = [
    CREATE INDEX schedule_runs_schedule ON schedule_runs (schedule_id, done_at DESC);`,
   // v21: nhóm bật "tự trả lời câu hỏi" — trợ lý đọc mọi tin, chỉ trả lời câu hỏi tài liệu trả lời được (không cần tag).
   `ALTER TABLE conversations ADD COLUMN group_auto INTEGER NOT NULL DEFAULT 0;`,
+  // v22: ảnh / file khách gửi đã tải về máy (JSON: kind, file, name, mime, size, text, error); '' = không có.
+  `ALTER TABLE messages ADD COLUMN attachment TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

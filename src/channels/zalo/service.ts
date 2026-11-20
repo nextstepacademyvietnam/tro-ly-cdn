@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import type { DB } from "../../server/db.js";
 import type { Settings } from "../../server/settings.js";
@@ -7,6 +8,7 @@ import { Inbox } from "./inbox.js";
 import { ContactStore } from "../../core/contacts.js";
 import { hasScheduleVars, renderScheduleText } from "../../scheduler/render.js";
 import type { InboundEvent, ThreadType } from "./protocol.js";
+import { cleanupMedia, fetchAttachment } from "./media.js";
 
 /** Một tài khoản Zalo: nối kết nối với hộp thư, mọi tin đến/đi đều được lưu lại. */
 export class ZaloService {
@@ -18,11 +20,19 @@ export class ZaloService {
   onRecorded?: (event: InboundEvent, sentByApp: boolean) => void;
   /** Gọi khi chủ gửi tin từ trang quản trị (để bỏ nháp AI đang chờ của hội thoại đó). */
   onOwnerSent?: (threadId: string) => void;
+  /** Thư mục ảnh / file khách gửi đã tải về (mỗi tài khoản một thư mục). */
+  readonly mediaDir: string;
+  /** Thay được trong test. */
+  fetchImpl: typeof fetch = fetch;
 
   constructor(db: DB, settings: Settings, dataDir: string, readonly accountId = 1, private readonly log?: FastifyBaseLogger) {
     this.inbox = new Inbox(db, accountId);
     this.channel = new ZaloChannel(settings, dataDir, accountId);
     this.contacts = new ContactStore(db, accountId, (ids) => this.channel.userProfiles(ids));
+    this.mediaDir = path.join(dataDir, "media", "inbound", String(accountId));
+    // Ảnh / file tải về chỉ giữ 30 ngày (tin nhắn vẫn còn): dọn lúc mở và mỗi ngày một lần.
+    setTimeout(() => cleanupMedia(this.mediaDir), 60_000).unref();
+    setInterval(() => cleanupMedia(this.mediaDir), 86_400_000).unref();
     this.channel.on("inbound", (event, { sentByApp }) => {
       void this.onInbound(event, sentByApp).catch((err) => this.log?.error({ err }, "Lỗi ghi tin Zalo"));
     });
@@ -41,7 +51,14 @@ export class ZaloService {
     // vài giây rồi mới soạn nên thường đã có giới tính lúc soạn; chưa có thì gọi "bạn".
     if (!event.isSelf && event.senderId) void this.contacts.ensure([event.senderId]).catch(() => undefined);
     const added = this.inbox.recordInbound(event, { conversationName: name, sentByApp });
-    if (added) this.onRecorded?.(event, sentByApp);
+    if (!added) return;
+    // Ảnh / file khách gửi: tải về và rút chữ TRƯỚC khi báo bộ trả lời, để AI xem được ngay lượt này.
+    if (event.attachment && !event.isSelf && event.messageId) {
+      const att = await fetchAttachment(event.attachment, { dir: this.mediaDir, key: event.messageId, fetchImpl: this.fetchImpl });
+      if (att.error) this.log?.warn({ threadId: event.threadId, error: att.error }, "Ảnh / file khách gửi");
+      this.inbox.setAttachment(event.threadId, event.messageId, JSON.stringify(att));
+    }
+    this.onRecorded?.(event, sentByApp);
   }
 
   private backfilling = false;

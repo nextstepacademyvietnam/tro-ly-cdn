@@ -7,13 +7,14 @@ export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".docx", ".pdf"] as const;
 export class DocumentError extends Error {}
 
 /** Rút chữ từ file hướng dẫn chủ tải lên. Chữ tiếng Việt được chuẩn hoá về NFC. */
-export async function extractText(fileName: string, data: Buffer): Promise<string> {
+export async function extractText(fileName: string, data: Buffer, opts: { truncate?: number } = {}): Promise<string> {
   if (data.length > MAX_FILE_BYTES) throw new DocumentError("File quá lớn (tối đa 10 MB)");
   const ext = path.extname(fileName).toLowerCase();
   let text: string;
   switch (ext) {
     case ".txt":
     case ".md":
+    case ".csv":
       text = data.toString("utf8").replace(/^﻿/, "");
       break;
     case ".docx": {
@@ -41,6 +42,7 @@ export async function extractText(fileName: string, data: Buffer): Promise<strin
   }
   text = text.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   if (!text) throw new DocumentError("File không có nội dung chữ");
+  if (opts.truncate && text.length > opts.truncate) return `${text.slice(0, opts.truncate)}\n…(còn ${(text.length - opts.truncate).toLocaleString("vi-VN")} ký tự, đã cắt bớt)`;
   if (text.length > MAX_DOC_CHARS) throw new DocumentError(`File quá dài (${text.length.toLocaleString("vi-VN")} ký tự, tối đa ${MAX_DOC_CHARS.toLocaleString("vi-VN")})`);
   return text;
 }
