@@ -20,7 +20,8 @@ export interface MessageAttachment {
 
 /** Ảnh lớn hơn mức này không đưa cho AI (giới hạn chung của các nhà cung cấp là khoảng 5 MB mỗi ảnh). */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const MAX_ATTACH_FILE_BYTES = 10 * 1024 * 1024;
+/** File khách gửi tối đa 50 MB (ebook, catalogue hay nặng vì có ảnh; chữ thì chỉ đọc phần đầu). */
+export const MAX_ATTACH_FILE_BYTES = 50 * 1024 * 1024;
 /** Chữ của một file đưa cho AI tối đa bấy nhiêu ký tự (đủ cho đơn hàng, báo giá, danh sách vài trang). */
 export const FILE_TEXT_CHARS = 12_000;
 /** Ảnh / file cũ hơn số ngày này bị xoá khỏi máy (tin nhắn vẫn còn, chỉ mất bản tải về). */
@@ -78,7 +79,8 @@ export async function fetchAttachment(
   const ext = att.kind === "file" ? path.extname(att.name).toLowerCase() : "";
   let buf: Buffer | null;
   try {
-    const res = await (opts.fetchImpl ?? fetch)(att.url, { signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
+    // File lớn tải lâu hơn ảnh: cho 90 giây.
+    const res = await (opts.fetchImpl ?? fetch)(att.url, { signal: AbortSignal.timeout(opts.timeoutMs ?? (att.kind === "image" ? 20_000 : 90_000)) });
     if (!res.ok) return { ...base, error: `Zalo trả lỗi ${res.status} khi tải` };
     buf = await readCapped(res, max);
   } catch (err) {
@@ -100,10 +102,42 @@ export async function fetchAttachment(
   const out: MessageAttachment = { ...base, file, mime: "application/octet-stream", size: buf.length };
   if (!READABLE_EXT.includes(ext)) return { ...out, error: `Chưa đọc được loại file ${ext || "này"} (đọc được ${READABLE_EXT.join(", ")})` };
   try {
-    return { ...out, text: await extractText(att.name, buf, { truncate: FILE_TEXT_CHARS }) };
+    if (ext === ".pdf") return { ...out, text: await pdfHead(buf, FILE_TEXT_CHARS) };
+    return { ...out, text: await extractText(att.name, buf, { truncate: FILE_TEXT_CHARS, maxBytes: MAX_ATTACH_FILE_BYTES }) };
   } catch (err) {
     return { ...out, error: err instanceof DocumentError ? err.message : "Không đọc được nội dung file" };
   }
+}
+
+/**
+ * Chữ phần đầu của PDF: đọc từng trang tới khi đủ `limit` ký tự rồi dừng (PDF 40–50 MB không phải đọc hết, trả lời vẫn nhanh).
+ * PDF toàn ảnh chụp (không có chữ) thì báo lỗi rõ.
+ */
+export async function pdfHead(buf: Buffer, limit: number): Promise<string> {
+  const { getDocumentProxy } = await import("unpdf");
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+  try {
+    pdf = await getDocumentProxy(new Uint8Array(buf));
+  } catch {
+    throw new DocumentError("Không đọc được file PDF này");
+  }
+  let text = "";
+  let page = 0;
+  while (page < pdf.numPages && text.length < limit) {
+    page++;
+    const content = await (await pdf.getPage(page)).getTextContent();
+    // Ghép liền (pdf.js cắt chữ tiếng Việt thành nhiều mảnh, nối bằng dấu cách sẽ ra "chuy ể n"), xuống dòng theo hasEOL.
+    const line = content.items
+      .map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : "") : ""))
+      .join("")
+      .replace(/[ \t]+/g, " ")
+      .trim();
+    if (line) text += `${line}\n\n`;
+  }
+  text = text.normalize("NFC").trim();
+  if (!text) throw new DocumentError("PDF này là ảnh chụp, không có chữ để đọc");
+  const more = page < pdf.numPages ? `\n…(đã đọc ${page}/${pdf.numPages} trang đầu)` : "";
+  return (text.length > limit ? `${text.slice(0, limit)}…` : text) + more;
 }
 
 export function parseStoredAttachment(json: string | undefined | null): MessageAttachment | null {

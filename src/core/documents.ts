@@ -7,8 +7,9 @@ export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".docx", ".pdf"] as const;
 export class DocumentError extends Error {}
 
 /** Rút chữ từ file hướng dẫn chủ tải lên. Chữ tiếng Việt được chuẩn hoá về NFC. */
-export async function extractText(fileName: string, data: Buffer, opts: { truncate?: number } = {}): Promise<string> {
-  if (data.length > MAX_FILE_BYTES) throw new DocumentError("File quá lớn (tối đa 10 MB)");
+export async function extractText(fileName: string, data: Buffer, opts: { truncate?: number; maxBytes?: number } = {}): Promise<string> {
+  const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES;
+  if (data.length > maxBytes) throw new DocumentError(`File quá lớn (tối đa ${Math.round(maxBytes / 1024 / 1024)} MB)`);
   const ext = path.extname(fileName).toLowerCase();
   let text: string;
   switch (ext) {

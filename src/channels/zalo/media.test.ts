@@ -87,6 +87,7 @@ describe("ảnh / file khách gửi: tải về", () => {
 
   it("quá lớn, lỗi tải, loại file chưa đọc được: không ném lỗi, ghi lý do", async () => {
     const dir = tmp();
+    expect((await fetchAttachment({ kind: "file", url: "https://f", name: "a.pdf", size: 60e6 }, { dir, key: "4b", fetchImpl: fakeFetch(JPG) })).error).toMatch(/quá lớn \(trên 50 MB\)/);
     expect((await fetchAttachment({ kind: "image", url: "https://p", name: "", size: 9e6 }, { dir, key: "4", fetchImpl: fakeFetch(JPG) })).error).toMatch(/quá lớn/);
     expect((await fetchAttachment({ kind: "image", url: "https://p", name: "", size: 0 }, { dir, key: "5", fetchImpl: fakeFetch(JPG, 404) })).error).toMatch(/404/);
     const x = await fetchAttachment({ kind: "file", url: "https://f", name: "bang.xlsx", size: 0 }, { dir, key: "6", fetchImpl: fakeFetch(Buffer.from("PK")) });
