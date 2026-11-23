@@ -189,6 +189,26 @@ describe("GroupTracker", () => {
     expect(t.sent.filter((s) => s.to === "z").map((s) => s.kind)).toEqual(["private"]);
   });
 
+  it("huỷ lời chào đang chờ: không gửi, ghi 'Bạn đã huỷ'; tin đã gửi thì không huỷ được", async () => {
+    const t = setup();
+    await t.tracker.track(1, "g1", T("2026-11-18", "09:00"));
+    t.tracker.setWelcome(1, "g1", { enabled: true, group: { enabled: true, batchSeconds: 60 }, private: { enabled: true, minDelayMin: 5, maxDelayMin: 5 } });
+    const now = T("2026-11-18", "10:00");
+    await t.tracker.onChange(1, join(["x"], now), now);
+    const pending = t.tracker.welcomeLog(1, "g1").filter((w) => w.status === "pending");
+    expect(pending.map((w) => w.kind).sort()).toEqual(["group", "private"]);
+    const priv = pending.find((w) => w.kind === "private")!;
+    expect(t.tracker.cancelWelcome(1, "g1", priv.id, now)).toBe(true);
+    await t.tracker.tick(now + 10 * MIN);
+    expect(t.sent.map((s) => s.kind)).not.toContain("private");
+    const log = t.tracker.welcomeLog(1, "g1");
+    expect(log.find((w) => w.id === priv.id)).toMatchObject({ status: "skipped", error: "Bạn đã huỷ" });
+    const grp = log.find((w) => w.kind === "group")!;
+    expect(grp.status).toBe("sent");
+    expect(t.tracker.cancelWelcome(1, "g1", grp.id, now)).toBe(false);
+    expect(t.tracker.cancelWelcome(2, "g1", priv.id, now)).toBe(false);
+  });
+
   it("người vào lúc mất kết nối: chào nếu lần kiểm tra trước dưới 24 giờ; hai lượt đối chiếu song song không ghi trùng", async () => {
     const t = setup();
     await t.tracker.track(1, "g1", T("2026-11-18", "09:00"));

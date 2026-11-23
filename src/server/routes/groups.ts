@@ -121,6 +121,15 @@ export function registerGroupRoutes(app: FastifyInstance, groups: GroupTracker) 
     return { config: groups.setWelcome(req.accountId, req.params.id, req.body) };
   });
 
+  // Huỷ một lời chào đang chờ gửi (trong nhóm hoặc riêng).
+  app.post<{ Params: { id: string; wid: string } }>("/api/groups/:id/welcome/:wid/cancel", async (req, reply) => {
+    need(req.accountId, req.params.id);
+    if (!groups.cancelWelcome(req.accountId, req.params.id, Number(req.params.wid))) {
+      return reply.code(409).send({ error: "Tin này đã gửi hoặc đã bỏ, không huỷ được nữa" });
+    }
+    return { log: groups.welcomeLog(req.accountId, req.params.id) };
+  });
+
   app.post<{ Params: { id: string }; Body: { kind?: string; config?: unknown } }>("/api/groups/:id/welcome/preview", async (req) => {
     need(req.accountId, req.params.id);
     const kind = req.body?.kind === "private" ? "private" : "group";

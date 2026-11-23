@@ -415,6 +415,18 @@ export class GroupTracker {
       .run(accountId, groupId, kind, JSON.stringify(members), due, now);
   }
 
+  /** Chủ huỷ một lời chào đang chờ gửi. Trả false nếu tin không còn chờ (đã gửi / đã bỏ). */
+  cancelWelcome(accountId: number, groupId: string, id: number, now = Date.now()): boolean {
+    const r = this.db
+      .prepare("UPDATE group_welcomes SET status = 'skipped', done_at = ?, error = 'Bạn đã huỷ' WHERE id = ? AND account_id = ? AND group_id = ? AND status = 'pending'")
+      .run(now, id, accountId, groupId);
+    return Number(r.changes) > 0;
+  }
+
+  private stillPending(id: number): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM group_welcomes WHERE id = ? AND status = 'pending'").get(id));
+  }
+
   private finish(id: number, status: WelcomeRow["status"], now: number, text = "", error = "") {
     this.db.prepare("UPDATE group_welcomes SET status = ?, done_at = ?, text = ?, error = ? WHERE id = ?").run(status, now, text, error.slice(0, 500), id);
   }
@@ -456,6 +468,7 @@ export class GroupTracker {
     const present = (JSON.parse(w.members) as Member[]).filter((m) => this.isPresent(w.account_id, w.group_id, m.id));
     if (present.length === 0) return this.finish(w.id, "skipped", now, "", "Người mới đã rời nhóm");
     const genders = (await ch.genders?.(present.map((m) => m.id)).catch(() => undefined)) ?? new Map<string, string>();
+    if (!this.stillPending(w.id)) return; // chủ vừa huỷ trong lúc chuẩn bị gửi
     const members = present.map((m) => ({ ...m, gender: genders.get(m.id) ?? "" }));
     const { text, mentions } = renderWelcome(
       pickTemplate(part.templates, this.rand),

@@ -824,6 +824,20 @@ function WelcomeTab({ base, onSaved }: { base: string; onSaved: () => void }) {
     });
   }, [base]);
   useEffect(() => load(), [load]);
+  const [logError, setLogError] = useState("");
+  /** Huỷ một lời chào đang chờ gửi. */
+  const cancel = async (w: WelcomeRow) => {
+    const members = JSON.parse(w.members) as { name: string }[];
+    const who = members.map((m) => m.name || "bạn mới").join(", ");
+    if (!confirm(`Huỷ lời chào ${w.kind === "group" ? "trong nhóm" : "riêng"} cho ${who}? Tin này sẽ không được gửi.`)) return;
+    setLogError("");
+    try {
+      setLog((await api<{ log: WelcomeRow[] }>(`${base}/welcome/${w.id}/cancel`, { method: "POST" })).log);
+    } catch (err) {
+      setLogError((err as Error).message);
+      load();
+    }
+  };
   // Xem thử lời chào trong nhóm theo mẫu đang sửa (chưa cần lưu).
   useEffect(() => {
     if (!cfg) return;
@@ -986,6 +1000,7 @@ function WelcomeTab({ base, onSaved }: { base: string; onSaved: () => void }) {
       </div>
 
       <div className="card grp-log">
+        {logError && <div className="notice bad small">{logError}</div>}
         <div className="grp-log-head">
           <div className="t">Nhật ký gửi</div>
           <span className="small muted">
@@ -1003,6 +1018,11 @@ function WelcomeTab({ base, onSaved }: { base: string; onSaved: () => void }) {
                 <span className="kind">{w.kind === "group" ? "Trong nhóm" : "Riêng"}</span>
                 <span className="who">{who}</span>
                 {logStatus(w, cfg)}
+                {w.status === "pending" && (
+                  <button type="button" className="small-btn grp-cancel" onClick={() => cancel(w)} title="Huỷ, không gửi tin này">
+                    Huỷ
+                  </button>
+                )}
                 {w.error && <span className="note">{w.error}</span>}
               </li>
             );

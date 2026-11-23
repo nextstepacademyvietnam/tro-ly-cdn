@@ -176,6 +176,8 @@
 .grp-log-row .time { width: 128px; flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .grp-log-row .kind { width: 80px; flex: none; font-size: 12px; color: var(--muted); }
 .grp-log-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp-log-row .grp-cancel { flex: none; }
+.grp-log > .notice { margin: 12px 16px 0; }
 .grp-log-row .note { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 @media (min-width: 640px) { .grp-log-row .note { flex-basis: auto; } }
 
