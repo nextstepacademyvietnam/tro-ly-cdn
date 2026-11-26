@@ -16,8 +16,19 @@ export interface Recurrence {
 
 export interface Target {
   threadId: string;
-  threadType: "user" | "group";
+  /** "members" = nhắn riêng từng thành viên của nhóm threadId (danh sách lấy lúc đến giờ). */
+  threadType: "user" | "group" | "members";
   name: string;
+}
+
+export interface MemberProgress {
+  total: number;
+  pending: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+  lastDoneAt: number;
 }
 
 export interface ScheduleRun {
@@ -54,6 +65,8 @@ export interface Schedule {
   quietHours: boolean;
   stats: { sent: number; failed: number; missed: number; drafted: number };
   lastRuns: ScheduleRun[];
+  /** Lịch nhắn riêng thành viên nhóm: tiến độ lượt gần nhất. */
+  members?: MemberProgress | null;
   updatedAt: number;
 }
 

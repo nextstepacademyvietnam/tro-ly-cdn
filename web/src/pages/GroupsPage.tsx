@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Send,
   Ban,
   CalendarDays,
   Check,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { type Account, type Profile, api, getCurrentAccount, uploadImage } from "../api";
 import { CallWordsCard } from "./CallWordsCard";
+import { ScheduleForm } from "../schedules/ScheduleForm";
 import { Popover } from "../ui";
 
 // ---------- Kiểu dữ liệu (khớp src/server/routes/groups.ts) ----------
@@ -370,6 +372,7 @@ function GroupDetail({ group, connected, onBack, onChanged }: { group: GroupSumm
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [version, setVersion] = useState(0);
+  const [dmAll, setDmAll] = useState(false);
   const to = useMemo(() => Date.now(), [days, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const from = to - days * DAY;
   const base = `/api/groups/${encodeURIComponent(group.id)}`;
@@ -408,6 +411,10 @@ function GroupDetail({ group, connected, onBack, onChanged }: { group: GroupSumm
           </div>
         </div>
         <div className="grp-title-actions">
+          <button type="button" className="primary" onClick={() => setDmAll(true)} title="Mỗi thành viên nhận một tin nhắn riêng, gửi ngay hoặc theo lịch">
+            <Send aria-hidden />
+            Nhắn riêng cả nhóm
+          </button>
           <button type="button" onClick={reconcile} disabled={busy || !connected} title={connected ? "So danh sách thành viên với Zalo ngay" : "Zalo chưa kết nối"}>
             <RefreshCw aria-hidden />
             {busy ? "Đang đối chiếu…" : "Đối chiếu ngay"}
@@ -419,6 +426,16 @@ function GroupDetail({ group, connected, onBack, onChanged }: { group: GroupSumm
         </div>
       </div>
       {msg && <div className="notice ok small">{msg}</div>}
+      {dmAll && (
+        <ScheduleForm
+          defaultTargets={[{ threadId: group.id, threadType: "members", name: group.name }]}
+          onClose={() => setDmAll(false)}
+          onSaved={() => {
+            setDmAll(false);
+            setMsg("Đã lên lịch nhắn riêng từng thành viên. Theo dõi tiến độ ở mục Lịch gửi.");
+          }}
+        />
+      )}
       <GroupPersona group={group} onChanged={onChanged} />
       <div className="utabs" role="tablist">
         {(

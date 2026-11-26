@@ -489,6 +489,35 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE conversations ADD COLUMN group_auto INTEGER NOT NULL DEFAULT 0;`,
   // v22: ảnh / file khách gửi đã tải về máy (JSON: kind, file, name, mime, size, text, error); '' = không có.
   `ALTER TABLE messages ADD COLUMN attachment TEXT NOT NULL DEFAULT '';`,
+  // v23: lịch "nhắn riêng từng thành viên của nhóm" — loại đích 'members' (thread_id = mã nhóm) và hàng chờ gửi giãn cách.
+  `CREATE TABLE schedule_targets_v23 (
+     schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+     thread_id TEXT NOT NULL,
+     thread_type TEXT NOT NULL CHECK (thread_type IN ('user', 'group', 'members')),
+     name TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (schedule_id, thread_id)
+   );
+   INSERT INTO schedule_targets_v23 (schedule_id, thread_id, thread_type, name) SELECT schedule_id, thread_id, thread_type, name FROM schedule_targets;
+   DROP TABLE schedule_targets;
+   ALTER TABLE schedule_targets_v23 RENAME TO schedule_targets;
+   CREATE INDEX schedule_targets_thread ON schedule_targets (thread_id);
+   CREATE TABLE member_sends (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+     group_id TEXT NOT NULL,
+     user_id TEXT NOT NULL,
+     name TEXT NOT NULL DEFAULT '',
+     planned_at INTEGER NOT NULL,
+     text TEXT NOT NULL DEFAULT '',
+     image_ids TEXT NOT NULL DEFAULT '[]',
+     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped', 'cancelled')),
+     error TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL,
+     done_at INTEGER NOT NULL DEFAULT 0,
+     UNIQUE (schedule_id, planned_at, user_id)
+   );
+   CREATE INDEX member_sends_pending ON member_sends (account_id, status, id);`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

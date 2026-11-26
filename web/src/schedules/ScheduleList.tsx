@@ -3,6 +3,17 @@ import { api } from "../api";
 import { ScheduleForm } from "./ScheduleForm";
 import { RUN_LABEL, STATUS_LABEL, type Schedule, type ScheduleRun, fmtDateTime, URGENCY_LABEL } from "./types";
 
+interface MemberSendRow {
+  id: number;
+  userId: string;
+  name: string;
+  status: "pending" | "sent" | "failed" | "skipped" | "cancelled";
+  error: string;
+  doneAt: number;
+}
+const MEMBER_LABEL: Record<MemberSendRow["status"], string> = { pending: "Chờ gửi", sent: "Đã gửi", failed: "Lỗi", skipped: "Bỏ qua", cancelled: "Đã dừng" };
+const MEMBER_TAG: Record<MemberSendRow["status"], string> = { pending: "mention", sent: "sent", failed: "failed", skipped: "missed", cancelled: "missed" };
+
 /** Danh sách lịch, mỗi lịch có trạng thái, lượt kế tiếp, kết quả gửi và các nút thao tác. */
 export function ScheduleList({
   schedules,
@@ -18,6 +29,14 @@ export function ScheduleList({
   const [runs, setRuns] = useState<ScheduleRun[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<{ id: number; text: string } | null>(null);
+  const [people, setPeople] = useState<{ id: number; list: MemberSendRow[] } | null>(null);
+  const togglePeople = (id: number) => {
+    if (people?.id === id) return setPeople(null);
+    setPeople({ id, list: [] });
+    api<{ sends: MemberSendRow[] }>(`/api/schedules/${id}/members`)
+      .then((r) => setPeople({ id, list: r.sends }))
+      .catch(() => setPeople(null));
+  };
 
   const act = async (s: Schedule, path: string, opts: { method?: string; confirmText?: string } = {}) => {
     if (opts.confirmText && !confirm(opts.confirmText)) return;
@@ -63,6 +82,7 @@ export function ScheduleList({
                 {s.mentionAll && <span className="run-tag mention">@All</span>}
                 {s.urgency > 0 && <span className={`run-tag ${s.urgency === 2 ? "failed" : "missed"}`}>{URGENCY_LABEL[s.urgency]}</span>}
                 {s.aiMode !== "off" && <span className="run-tag mention">{s.aiMode === "draft" ? "AI soạn · chờ duyệt" : "AI soạn · tự gửi"}</span>}
+                {s.targets.some((t) => t.threadType === "members") && <span className="run-tag mention">Nhắn riêng thành viên</span>}
               </div>
               <div className="sched-text">
                 {s.aiMode !== "off" ? (
@@ -95,6 +115,46 @@ export function ScheduleList({
                 )}
               </div>
 
+              {s.members && (
+                <div className="small member-progress">
+                  <span>
+                    Nhắn riêng lượt gần nhất: <b>{s.members.sent}</b>/{s.members.total} đã gửi
+                    {s.members.pending > 0 && ` · còn chờ ${s.members.pending}`}
+                    {s.members.failed > 0 && ` · lỗi ${s.members.failed}`}
+                    {s.members.cancelled > 0 && ` · đã dừng ${s.members.cancelled}`}
+                  </span>
+                  {s.members.pending > 0 && (
+                    <span className="muted"> · mỗi tin cách 45–120 giây, tối đa 100 người/ngày, không gửi 21:30–07:30</span>
+                  )}
+                  <span className="row">
+                    <button className="link small" onClick={() => togglePeople(s.id)}>
+                      {people?.id === s.id ? "Ẩn người nhận" : "Xem người nhận"}
+                    </button>
+                    {s.members.pending > 0 && (
+                      <button
+                        className="link small danger"
+                        onClick={() => act(s, `/api/schedules/${s.id}/members/cancel`, { confirmText: `Dừng ${s.members!.pending} tin nhắn riêng còn chờ gửi?` })}
+                        disabled={busy === s.id}
+                      >
+                        Dừng gửi
+                      </button>
+                    )}
+                  </span>
+                  {people?.id === s.id && (
+                    <ul className="runs">
+                      {people.list.length === 0 && <li className="muted small">Đang tải…</li>}
+                      {people.list.slice(0, 200).map((p) => (
+                        <li key={p.id} className="small">
+                          <span className={`run-tag ${MEMBER_TAG[p.status]}`}>{MEMBER_LABEL[p.status]}</span> {p.name || p.userId}
+                          {p.doneAt > 0 && p.status !== "pending" && ` · ${fmtDateTime(p.doneAt)}`}
+                          {p.error && <div className="muted">{p.error}</div>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               <div className="sched-actions">
                 {s.status !== "cancelled" && (
                   <button className="link" onClick={() => setEditing(s)} disabled={busy === s.id}>
@@ -114,7 +174,13 @@ export function ScheduleList({
                 {s.status !== "cancelled" && (
                   <button
                     className="link"
-                    onClick={() => act(s, `/api/schedules/${s.id}/send-now`, { confirmText: `Gửi ngay tới ${names.length} hội thoại? Lịch hẹn vẫn giữ nguyên.` })}
+                    onClick={() =>
+                      act(s, `/api/schedules/${s.id}/send-now`, {
+                        confirmText: s.targets.some((t) => t.threadType === "members")
+                          ? "Bắt đầu nhắn riêng từng thành viên ngay? Tin gửi giãn cách trong hàng chờ. Lịch hẹn vẫn giữ nguyên."
+                          : `Gửi ngay tới ${names.length} hội thoại? Lịch hẹn vẫn giữ nguyên.`,
+                      })
+                    }
                     disabled={busy === s.id}
                   >
                     {busy === s.id ? "Đang gửi…" : "Gửi ngay"}

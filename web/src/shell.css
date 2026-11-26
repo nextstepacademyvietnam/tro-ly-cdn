@@ -430,3 +430,10 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .msg-file-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .msg-file-name { overflow-wrap: anywhere; font-weight: 500; }
 .msg-att-note { font-size: 12px; font-style: normal; color: var(--muted); }
+
+/* Lịch gửi: nhắn riêng từng thành viên nhóm */
+.picker-group { display: flex; align-items: center; gap: 8px; }
+.picker-group > button:first-child { flex: 1; min-width: 0; }
+.picker-members { flex: none; white-space: nowrap; }
+.chip.members { background: var(--primary-light); color: var(--primary-ink); }
+.member-progress { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--background); }

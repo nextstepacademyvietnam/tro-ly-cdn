@@ -10,6 +10,28 @@ export interface SendOptions {
 export interface ScheduleSender {
   isConnected(accountId: number): boolean;
   send(accountId: number, target: ScheduleTarget, text: string, imagePaths: string[], opts?: SendOptions): Promise<void>;
+  /** Thành viên hiện tại của nhóm để nhắn riêng (đã bỏ chính nick và người xin không nhận tin). */
+  groupMembers?(accountId: number, groupId: string): Promise<{ id: string; name: string }[]>;
+}
+
+/**
+ * Nhắn riêng từng thành viên nhóm: gửi qua hàng chờ, mỗi tin cách nhau 45–120 giây (ngẫu nhiên), tối đa
+ * 100 người mỗi ngày mỗi nick, không gửi 21:30–07:30. Nhắn hàng loạt cho người chưa kết bạn rất dễ bị Zalo khoá nick.
+ */
+export const MEMBER_GAP_MIN_MS = 45_000;
+export const MEMBER_GAP_MAX_MS = 120_000;
+export const MEMBER_DAILY_CAP = 100;
+const VN_OFFSET = 7 * 3_600_000;
+/** 21:30–07:30 giờ Việt Nam: không nhắn riêng hàng loạt (giống giờ yên lặng của lời chào). */
+export function memberQuiet(now: number): boolean {
+  const d = new Date(now + VN_OFFSET);
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return m >= 21 * 60 + 30 || m < 7 * 60 + 30;
+}
+/** Nửa đêm hôm nay theo giờ Việt Nam (mốc đếm trần mỗi ngày). */
+export function vnDayStart(now: number): number {
+  const d = new Date(now + VN_OFFSET);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - VN_OFFSET;
 }
 
 /** AI soạn tin cho lịch "AI soạn" và đưa nháp vào hàng chờ duyệt. Gắn sau khi app có mô hình AI. */
@@ -32,6 +54,10 @@ export class ScheduleRunner {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private composer: ScheduleComposer | null = null;
+  /** Mốc sớm nhất được gửi tin nhắn riêng kế tiếp, theo tài khoản (giãn cách ngẫu nhiên). */
+  private readonly memberNextAt = new Map<number, number>();
+  /** Thay được trong test. */
+  random: () => number = Math.random;
 
   constructor(
     private readonly store: ScheduleStore,
@@ -74,8 +100,55 @@ export class ScheduleRunner {
         this.store.advance(s.id, planned, now);
         await this.sendToAll(s, planned, false);
       }
+      await this.memberTick(now);
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Gửi tối đa một tin nhắn riêng thành viên cho mỗi tài khoản, đúng giãn cách, trần ngày, giờ yên lặng. */
+  async memberTick(now = Date.now()): Promise<void> {
+    if (memberQuiet(now)) return;
+    for (const accountId of this.store.memberAccounts()) {
+      if (now < (this.memberNextAt.get(accountId) ?? 0)) continue;
+      if (!this.sender.isConnected(accountId)) continue;
+      if (this.store.memberSentSince(accountId, vnDayStart(now)) >= MEMBER_DAILY_CAP) continue;
+      const m = this.store.nextMemberSend(accountId);
+      if (!m) continue;
+      const s = this.store.get(m.scheduleId);
+      if (!s || s.status === "cancelled") {
+        this.store.finishMemberSend(m.id, "cancelled", "Lịch đã huỷ", now);
+        continue;
+      }
+      const images = m.imageIds.flatMap((id) => {
+        const media = this.store.media(id);
+        return media ? [this.store.mediaPath(media)] : [];
+      });
+      try {
+        await this.sender.send(accountId, { threadId: m.userId, threadType: "user", name: m.name }, m.text, images, { mentionAll: false, urgency: s.urgency });
+        this.store.finishMemberSend(m.id, "sent", "", now);
+      } catch (err) {
+        this.store.finishMemberSend(m.id, "failed", (err as Error).message, now);
+        this.log("Nhắn riêng thành viên lỗi", { id: s.id, error: (err as Error).message });
+      }
+      this.memberNextAt.set(accountId, now + MEMBER_GAP_MIN_MS + Math.floor(this.random() * (MEMBER_GAP_MAX_MS - MEMBER_GAP_MIN_MS)));
+    }
+  }
+
+  /** Đích "từng thành viên của nhóm": lấy danh sách hiện tại, xếp hàng mỗi người một tin; ghi một lượt tóm tắt. */
+  private async enqueueMembers(s: Schedule, t: ScheduleTarget, planned: number, manual: boolean, text: string, imageIds: number[]) {
+    try {
+      if (!this.sender.groupMembers) throw new Error("Chưa đọc được thành viên nhóm");
+      const members = await this.sender.groupMembers(s.accountId, t.threadId);
+      if (!members.length) throw new Error("Nhóm không có thành viên nào để nhắn (hoặc nick không còn trong nhóm)");
+      const n = this.store.enqueueMembers(s, planned, t.threadId, members, text, imageIds);
+      this.store.addRun({
+        scheduleId: s.id, threadId: t.threadId, plannedAt: planned, status: "sent", doneAt: Date.now(), manual, text: s.aiMode === "off" ? "" : text,
+        error: `Đã xếp hàng nhắn riêng ${n} thành viên (gửi giãn cách, tối đa ${MEMBER_DAILY_CAP} người/ngày)`,
+      });
+    } catch (err) {
+      this.store.addRun({ scheduleId: s.id, threadId: t.threadId, plannedAt: planned, status: "failed", error: (err as Error).message, doneAt: Date.now(), manual });
+      this.log("Nhắn riêng thành viên: không xếp được hàng", { id: s.id, error: (err as Error).message });
     }
   }
 
@@ -95,6 +168,11 @@ export class ScheduleRunner {
     if (!s) throw new Error("Lịch đã bị xoá");
     const target = s.targets.find((t) => t.threadId === run.threadId) ?? { threadId: run.threadId, threadType: "user" as const, name: "" };
     if (!this.sender.isConnected(s.accountId)) throw new Error("Zalo chưa kết nối");
+    if (target.threadType === "members") {
+      await this.enqueueMembers(s, target, run.plannedAt, true, s.aiMode === "off" ? s.text : run.text || (await this.compose(s)), s.aiMode === "off" ? s.imageIds : []);
+      this.store.updateRun(runId, "sent", "Đã xếp hàng lại (người đã nhận ở lượt này không bị nhắn lại)");
+      return;
+    }
     try {
       // Lịch AI soạn: gửi lại đúng tin đã viết ở lượt đó; lượt chưa viết được thì viết mới.
       const text = s.aiMode === "off" ? s.text : run.text || (await this.compose(s));
@@ -124,6 +202,10 @@ export class ScheduleRunner {
     if (s.aiMode !== "off") return this.composeForAll(s, planned, manual);
     const images = this.imagePaths(s);
     for (const t of s.targets) {
+      if (t.threadType === "members") {
+        await this.enqueueMembers(s, t, planned, manual, s.text, s.imageIds);
+        continue;
+      }
       try {
         await this.sender.send(s.accountId, t, s.text, images, { mentionAll: s.mentionAll, urgency: s.urgency });
         this.store.addRun({ scheduleId: s.id, threadId: t.threadId, plannedAt: planned, status: "sent", error: "", doneAt: Date.now(), manual });
@@ -146,6 +228,10 @@ export class ScheduleRunner {
       return;
     }
     for (const t of s.targets) {
+      if (t.threadType === "members") {
+        await this.enqueueMembers(s, t, planned, manual, text, []);
+        continue;
+      }
       try {
         if (s.aiMode === "draft") {
           await this.composer!.draft(s, t, text);

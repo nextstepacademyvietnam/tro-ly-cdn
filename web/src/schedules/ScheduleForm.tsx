@@ -63,6 +63,7 @@ export function ScheduleForm({
       .catch(() => undefined);
   }, []);
   const groupCount = targets.filter((t) => t.threadType === "group").length;
+  const membersCount = targets.filter((t) => t.threadType === "members").length;
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [search, setSearch] = useState("");
   const [brief, setBrief] = useState("");
@@ -83,7 +84,10 @@ export function ScheduleForm({
         const r = await api<{ contacts: Record<string, { gender: string }> }>(`/api/contacts?ids=${encodeURIComponent(firstTarget.threadId)}`).catch(() => null);
         gender = r?.contacts[firstTarget.threadId]?.gender ?? "";
       }
-      if (alive) setPreview({ name: firstTarget.name, text: renderVars(text, firstTarget.threadType === "group", firstTarget.name, gender) });
+      // Nhắn riêng thành viên: xem trước như gửi cho một thành viên nữ tên Lan (mỗi người nhận tên, cách gọi của mình).
+      if (alive && firstTarget.threadType === "members")
+        setPreview({ name: `một thành viên nhóm ${firstTarget.name} (ví dụ chị Lan)`, text: renderVars(text, false, "Lan", "nu") });
+      else if (alive) setPreview({ name: firstTarget.name, text: renderVars(text, firstTarget.threadType === "group", firstTarget.name, gender) });
     }, 300);
     return () => {
       alive = false;
@@ -219,8 +223,8 @@ export function ScheduleForm({
           <div className="stack-sm">
             <div className="chips">
               {targets.map((t) => (
-                <span key={t.threadId} className="chip">
-                  {t.threadType === "group" ? "👥 " : "👤 "}
+                <span key={t.threadId} className={t.threadType === "members" ? "chip members" : "chip"}>
+                  {t.threadType === "group" ? "👥 " : t.threadType === "members" ? "✉️ Nhắn riêng từng thành viên · " : "👤 "}
                   {t.name || t.threadId}
                   <button aria-label="Bỏ" onClick={() => setTargets((l) => l.filter((x) => x.threadId !== t.threadId))}>
                     ×
@@ -229,11 +233,18 @@ export function ScheduleForm({
               ))}
             </div>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm nhóm hoặc người để thêm…" />
+            {membersCount > 0 && (
+              <div className="notice warn small">
+                Mỗi thành viên nhận một tin nhắn riêng (gọi đúng tên nếu dùng biến {"{tên}"}, {"{xưng hô}"}). Danh sách thành viên lấy lúc đến giờ, bỏ qua chính
+                nick này và người đã xin không nhận tin. Để nick không bị Zalo khoá: mỗi tin cách nhau 45–120 giây, tối đa 100 người mỗi ngày, không gửi
+                21:30–07:30; nhóm đông thì gửi trong nhiều ngày. Người chặn tin từ người lạ sẽ không nhận được.
+              </div>
+            )}
             {search && (
               <ul className="picker">
                 {filtered.length === 0 && <li className="muted small">Không tìm thấy</li>}
                 {filtered.map((c) => (
-                  <li key={c.threadId}>
+                  <li key={c.threadId} className={c.threadType === "group" ? "picker-group" : undefined}>
                     <button
                       onClick={() => {
                         setTargets((l) => [...l, { threadId: c.threadId, threadType: c.threadType, name: c.name }]);
@@ -242,6 +253,20 @@ export function ScheduleForm({
                     >
                       {c.threadType === "group" ? "👥" : "👤"} {c.name} <span className="muted small">{c.hint}</span>
                     </button>
+                    {c.threadType === "group" && (
+                      <button
+                        type="button"
+                        className="link small picker-members"
+                        title="Mỗi thành viên nhận một tin nhắn riêng, gửi giãn cách"
+                        onClick={() => {
+                          setTargets((l) => [...l, { threadId: c.threadId, threadType: "members", name: c.name }]);
+                          setSearch("");
+                          if (aiMode === "draft") setAiMode("auto");
+                        }}
+                      >
+                        Nhắn riêng từng thành viên
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -261,7 +286,14 @@ export function ScheduleForm({
                   ["auto", "AI viết mới mỗi lượt · tự gửi"],
                 ] as [AiMode, string][]
               ).map(([v, label]) => (
-                <button key={v} type="button" className={aiMode === v ? "active" : ""} onClick={() => setAiMode(v)}>
+                <button
+                  key={v}
+                  type="button"
+                  className={aiMode === v ? "active" : ""}
+                  disabled={v === "draft" && membersCount > 0}
+                  title={v === "draft" && membersCount > 0 ? "Nhắn riêng từng thành viên không dùng chế độ chờ duyệt (mỗi người một nháp)" : undefined}
+                  onClick={() => setAiMode(v)}
+                >
                   {label}
                 </button>
               ))}

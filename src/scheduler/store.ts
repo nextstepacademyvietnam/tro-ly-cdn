@@ -11,8 +11,35 @@ export type AiMode = "off" | "draft" | "auto";
 
 export interface ScheduleTarget {
   threadId: string;
-  threadType: "user" | "group";
+  /** "members" = nhắn riêng từng thành viên của nhóm `threadId` (danh sách lấy lúc đến giờ). */
+  threadType: "user" | "group" | "members";
   name: string;
+}
+
+/** Một tin nhắn riêng cho một thành viên nhóm, nằm trong hàng chờ gửi giãn cách. */
+export interface MemberSend {
+  id: number;
+  accountId: number;
+  scheduleId: number;
+  groupId: string;
+  userId: string;
+  name: string;
+  plannedAt: number;
+  text: string;
+  imageIds: number[];
+  status: "pending" | "sent" | "failed" | "skipped" | "cancelled";
+  error: string;
+  doneAt: number;
+}
+
+export interface MemberProgress {
+  total: number;
+  pending: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+  lastDoneAt: number;
 }
 
 export interface ScheduleInput {
@@ -143,6 +170,8 @@ export class ScheduleStore {
     if (imageIds.length > MAX_IMAGES) throw new ScheduleError(`Tối đa ${MAX_IMAGES} ảnh`);
     for (const id of imageIds) if (!this.media(id)) throw new ScheduleError("Có ảnh không còn tồn tại, hãy tải lại");
     if (!input.targets?.length) throw new ScheduleError("Chọn ít nhất một hội thoại để gửi");
+    if (ai === "draft" && input.targets.some((t) => t.threadType === "members"))
+      throw new ScheduleError("Nhắn riêng từng thành viên nhóm không dùng được chế độ chờ duyệt (mỗi người một nháp) — chọn tự soạn sẵn hoặc AI tự gửi");
     if (input.urgency !== undefined && ![0, 1, 2].includes(Number(input.urgency))) throw new ScheduleError("Mức độ tin không hợp lệ");
     try {
       validateRecurrence(input.recurrence);
@@ -212,7 +241,7 @@ export class ScheduleStore {
   private writeTargets(id: number, targets: ScheduleTarget[]) {
     const stmt = this.db.prepare("INSERT OR IGNORE INTO schedule_targets (schedule_id, thread_id, thread_type, name) VALUES (?, ?, ?, ?)");
     for (const t of targets) {
-      if (!t.threadId || (t.threadType !== "user" && t.threadType !== "group")) throw new ScheduleError("Hội thoại không hợp lệ");
+      if (!t.threadId || !["user", "group", "members"].includes(t.threadType)) throw new ScheduleError("Hội thoại không hợp lệ");
       stmt.run(id, String(t.threadId), t.threadType, String(t.name ?? "").slice(0, 200));
     }
   }
@@ -298,7 +327,7 @@ export class ScheduleStore {
     const targets = (
       this.db.prepare("SELECT thread_id, thread_type, name FROM schedule_targets WHERE schedule_id = ? ORDER BY rowid").all(row.id) as {
         thread_id: string;
-        thread_type: "user" | "group";
+        thread_type: ScheduleTarget["threadType"];
         name: string;
       }[]
     ).map((t) => ({ threadId: t.thread_id, threadType: t.thread_type, name: t.name }));
@@ -347,6 +376,76 @@ export class ScheduleStore {
     return rows.map((r) => r.text);
   }
 
+  // ---------- Nhắn riêng từng thành viên nhóm (hàng chờ) ----------
+  /** Xếp hàng một tin cho mỗi thành viên; người đã có trong lượt này thì bỏ qua. Trả về số người mới xếp. */
+  enqueueMembers(
+    s: { id: number; accountId: number },
+    plannedAt: number,
+    groupId: string,
+    members: { id: string; name: string }[],
+    text: string,
+    imageIds: number[],
+    now = Date.now(),
+  ): number {
+    const stmt = this.db.prepare(
+      `INSERT OR IGNORE INTO member_sends (account_id, schedule_id, group_id, user_id, name, planned_at, text, image_ids, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    let n = 0;
+    for (const m of members) n += Number(stmt.run(s.accountId, s.id, groupId, m.id, m.name.slice(0, 200), plannedAt, text, JSON.stringify(imageIds), now).changes);
+    return n;
+  }
+
+  /** Tin chờ gửi kế tiếp của một tài khoản (cũ nhất trước). */
+  nextMemberSend(accountId: number): MemberSend | undefined {
+    const r = this.db.prepare("SELECT * FROM member_sends WHERE account_id = ? AND status = 'pending' ORDER BY id LIMIT 1").get(accountId);
+    return r ? toMemberSend(r as Record<string, unknown>) : undefined;
+  }
+
+  /** Các tài khoản còn tin chờ nhắn riêng. */
+  memberAccounts(): number[] {
+    return (this.db.prepare("SELECT DISTINCT account_id FROM member_sends WHERE status = 'pending'").all() as { account_id: number }[]).map((r) => r.account_id);
+  }
+
+  finishMemberSend(id: number, status: MemberSend["status"], error = "", now = Date.now()): void {
+    this.db.prepare("UPDATE member_sends SET status = ?, error = ?, done_at = ? WHERE id = ?").run(status, error.slice(0, 500), now, id);
+  }
+
+  /** Số tin nhắn riêng thành viên đã gửi của tài khoản từ mốc `since` (để giữ trần mỗi ngày). */
+  memberSentSince(accountId: number, since: number): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM member_sends WHERE account_id = ? AND status = 'sent' AND done_at >= ?").get(accountId, since) as { n: number }).n;
+  }
+
+  /** Tiến độ nhắn riêng của lịch (lượt gần nhất). */
+  memberProgress(scheduleId: number): MemberProgress | null {
+    const last = this.db.prepare("SELECT MAX(planned_at) AS p FROM member_sends WHERE schedule_id = ?").get(scheduleId) as { p: number | null };
+    if (last.p === null) return null;
+    const rows = this.db
+      .prepare("SELECT status, COUNT(*) AS n, MAX(done_at) AS d FROM member_sends WHERE schedule_id = ? AND planned_at = ? GROUP BY status")
+      .all(scheduleId, last.p) as { status: MemberSend["status"]; n: number; d: number }[];
+    const p: MemberProgress = { total: 0, pending: 0, sent: 0, failed: 0, skipped: 0, cancelled: 0, lastDoneAt: 0 };
+    for (const r of rows) {
+      p[r.status] = r.n;
+      p.total += r.n;
+      p.lastDoneAt = Math.max(p.lastDoneAt, r.d);
+    }
+    return p;
+  }
+
+  /** Dừng các tin còn chờ của lịch (nút "Dừng gửi"). Trả về số tin đã dừng. */
+  cancelMemberSends(scheduleId: number, now = Date.now()): number {
+    return Number(
+      this.db.prepare("UPDATE member_sends SET status = 'cancelled', done_at = ? WHERE schedule_id = ? AND status = 'pending'").run(now, scheduleId).changes,
+    );
+  }
+
+  /** Người nhận gần đây của lịch (để xem ai lỗi, ai bị bỏ qua). */
+  memberSends(scheduleId: number, limit = 300): MemberSend[] {
+    return (this.db.prepare("SELECT * FROM member_sends WHERE schedule_id = ? ORDER BY planned_at DESC, id LIMIT ?").all(scheduleId, limit) as Record<string, unknown>[]).map(
+      toMemberSend,
+    );
+  }
+
   runs(scheduleId: number, limit = 50): ScheduleRun[] {
     return (
       this.db.prepare("SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY done_at DESC, id DESC LIMIT ?").all(scheduleId, limit) as Record<
@@ -355,6 +454,23 @@ export class ScheduleStore {
       >[]
     ).map(toRun);
   }
+}
+
+function toMemberSend(r: Record<string, unknown>): MemberSend {
+  return {
+    id: Number(r.id),
+    accountId: Number(r.account_id),
+    scheduleId: Number(r.schedule_id),
+    groupId: String(r.group_id),
+    userId: String(r.user_id),
+    name: String(r.name ?? ""),
+    plannedAt: Number(r.planned_at),
+    text: String(r.text ?? ""),
+    imageIds: JSON.parse(String(r.image_ids ?? "[]")) as number[],
+    status: r.status as MemberSend["status"],
+    error: String(r.error ?? ""),
+    doneAt: Number(r.done_at),
+  };
 }
 
 function toRun(r: Record<string, unknown>): ScheduleRun {

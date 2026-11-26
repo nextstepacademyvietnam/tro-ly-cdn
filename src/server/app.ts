@@ -252,9 +252,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return cleanComposed(raw);
     },
     draft: async (s, t, raw) => {
+      if (t.threadType === "members") throw new Error("Nhắn riêng thành viên nhóm không soạn nháp chờ duyệt");
+      const type = t.threadType;
       const svc = accounts.get(s.accountId);
-      const text = await svc.personalize(t, raw);
-      svc.inbox.ensureConversation(t.threadId, t.threadType, t.name || undefined);
+      const text = await svc.personalize({ ...t, threadType: type === "group" ? "group" : "user" }, raw);
+      svc.inbox.ensureConversation(t.threadId, type === "group" ? "group" : "user", t.name || undefined);
       assistant.addScheduleDraft(s.accountId, t.threadId, s.aiProfileId, text, s.id, { mentionAll: s.mentionAll, urgency: s.urgency });
       assistant.notify(s.accountId, "draft", `AI đã soạn tin lịch "${s.title || "không tên"}" cho ${t.name || "một hội thoại"}, chờ bạn duyệt.`, t.threadId);
     },

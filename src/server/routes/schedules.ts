@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { describeRecurrence, vnHour } from "../../scheduler/recurrence.js";
-import type { ScheduleRunner } from "../../scheduler/runner.js";
+import { MEMBER_DAILY_CAP, MEMBER_GAP_MAX_MS, MEMBER_GAP_MIN_MS, type ScheduleRunner } from "../../scheduler/runner.js";
 import { MAX_IMAGE_BYTES, type Schedule, ScheduleError, type ScheduleInput, type ScheduleStatus, type ScheduleStore } from "../../scheduler/store.js";
 
 export interface ScheduleDeps {
@@ -40,6 +40,8 @@ export function registerScheduleRoutes(app: FastifyInstance, { store, runner }: 
         drafted: runs.filter((r) => r.status === "drafted").length,
       },
       lastRuns: runs.slice(0, 5),
+      // Lịch nhắn riêng thành viên nhóm: tiến độ lượt gần nhất (đã gửi / còn chờ / lỗi / bỏ qua / đã dừng).
+      members: s.targets.some((t) => t.threadType === "members") ? store.memberProgress(s.id) : null,
     };
   };
 
@@ -134,6 +136,21 @@ export function registerScheduleRoutes(app: FastifyInstance, { store, runner }: 
     } catch (err) {
       throw bad(err);
     }
+  });
+
+  // Nhắn riêng thành viên: danh sách người nhận gần đây + luật gửi; dừng các tin còn chờ.
+  app.get<{ Params: { id: string } }>("/api/schedules/:id/members", async (req) => {
+    const s = own(req.accountId, Number(req.params.id));
+    return {
+      progress: store.memberProgress(s.id),
+      sends: store.memberSends(s.id).map(({ id, userId, name, status, error, doneAt, plannedAt }) => ({ id, userId, name, status, error, doneAt, plannedAt })),
+      rules: { gapMinSec: MEMBER_GAP_MIN_MS / 1000, gapMaxSec: MEMBER_GAP_MAX_MS / 1000, dailyCap: MEMBER_DAILY_CAP, quiet: "21:30–07:30" },
+    };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/schedules/:id/members/cancel", async (req) => {
+    const s = own(req.accountId, Number(req.params.id));
+    return { cancelled: store.cancelMemberSends(s.id), schedule: view(store.get(s.id)!) };
   });
 
   app.delete<{ Params: { id: string } }>("/api/schedules/:id", async (req) => {

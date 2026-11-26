@@ -304,3 +304,71 @@ describe("bộ chạy lịch", () => {
     expect(store.get(s.id)!.nextRunAt).toBe(before);
   });
 });
+
+describe("nhắn riêng từng thành viên nhóm", () => {
+  function setupMembers(members: { id: string; name: string }[]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdn-mem-"));
+    const store = new ScheduleStore(openDb(":memory:"), dir);
+    const sent: { thread: string; type: string; text: string }[] = [];
+    let failFor: string | null = null;
+    const sender: ScheduleSender = {
+      isConnected: () => true,
+      send: async (_a, t, text) => {
+        if (t.threadId === failFor) throw new Error("Người này chặn tin người lạ");
+        sent.push({ thread: t.threadId, type: t.threadType, text });
+      },
+      groupMembers: async () => members,
+    };
+    const runner = new ScheduleRunner(store, sender);
+    runner.random = () => 0; // giãn cách nhỏ nhất: 45 giây
+    return { store, runner, sent, failOn: (id: string | null) => (failFor = id) };
+  }
+  const membersTarget: ScheduleTarget[] = [{ threadId: "g1", threadType: "members", name: "Nhóm học viên" }];
+
+  it("đến giờ: xếp hàng mỗi thành viên một tin, gửi từng người cách nhau ≥45 giây, nhóm không nhận tin", async () => {
+    const t = setupMembers([{ id: "u1", name: "Lan" }, { id: "u2", name: "Minh" }, { id: "u3", name: "" }]);
+    const now = T("2026-11-10", "10:00");
+    const s = t.store.create({ text: "Chào {tên}", imageIds: [], targets: membersTarget, recurrence: { type: "once", date: "2026-11-10", time: "10:01" } }, now);
+    await t.runner.tick(now + 60_000);
+    expect(t.store.runs(s.id)[0]).toMatchObject({ threadId: "g1", status: "sent", error: expect.stringMatching(/xếp hàng nhắn riêng 3 thành viên/) });
+    expect(t.sent).toHaveLength(1);
+    expect(t.sent[0]).toMatchObject({ thread: "u1", type: "user", text: "Chào {tên}" });
+    // Chưa đủ 45 giây: chưa gửi người kế tiếp.
+    await t.runner.memberTick(now + 70_000);
+    expect(t.sent).toHaveLength(1);
+    await t.runner.memberTick(now + 106_000);
+    await t.runner.memberTick(now + 200_000);
+    expect(t.sent.map((x) => x.thread)).toEqual(["u1", "u2", "u3"]);
+    expect(t.store.memberProgress(s.id)).toMatchObject({ total: 3, sent: 3, pending: 0 });
+  });
+
+  it("lỗi một người thì ghi lỗi, đi tiếp; Dừng gửi huỷ các tin còn chờ; gửi lại lượt không nhắn lại người đã nhận", async () => {
+    const t = setupMembers([{ id: "u1", name: "Lan" }, { id: "u2", name: "Minh" }, { id: "u3", name: "Hoa" }]);
+    const now = T("2026-11-10", "10:00");
+    const s = t.store.create({ text: "Hi", imageIds: [], targets: membersTarget, recurrence: { type: "once", date: "2026-11-10", time: "10:01" } }, now);
+    t.failOn("u1");
+    await t.runner.tick(now + 60_000);
+    expect(t.store.memberProgress(s.id)).toMatchObject({ failed: 1, pending: 2 });
+    expect(t.store.cancelMemberSends(s.id)).toBe(2);
+    await t.runner.memberTick(now + 400_000);
+    expect(t.sent).toHaveLength(0);
+    expect(t.store.memberProgress(s.id)).toMatchObject({ failed: 1, cancelled: 2, pending: 0 });
+    const runId = t.store.runs(s.id)[0]!.id;
+    await t.runner.retry(runId);
+    expect(t.store.memberProgress(s.id)?.pending).toBe(0); // cùng lượt: không xếp lại người đã có
+  });
+
+  it("giờ yên lặng 21:30–07:30 không gửi; trần 100 người mỗi ngày; chờ duyệt không dùng được", async () => {
+    const t = setupMembers(Array.from({ length: 3 }, (_, i) => ({ id: `u${i}`, name: "" })));
+    const now = T("2026-11-10", "21:00");
+    const s = t.store.create({ text: "Hi", imageIds: [], targets: membersTarget, recurrence: { type: "once", date: "2026-11-10", time: "21:40" } }, now);
+    await t.runner.tick(T("2026-11-10", "21:40"));
+    expect(t.store.memberProgress(s.id)?.pending).toBe(3);
+    expect(t.sent).toHaveLength(0);
+    await t.runner.memberTick(T("2026-11-11", "07:31"));
+    expect(t.sent).toHaveLength(1);
+    expect(() =>
+      t.store.create({ text: "", aiMode: "draft", aiBrief: "mẹo", imageIds: [], targets: membersTarget, recurrence: { type: "once", date: "2026-11-12", time: "10:00" } }, now),
+    ).toThrow(/chờ duyệt/);
+  });
+});

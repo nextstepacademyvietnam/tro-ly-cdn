@@ -186,6 +186,21 @@ export class AccountManager {
   }
 
   send(accountId: number, target: ScheduleTarget, text: string, imagePaths: string[], opts?: SendOptions): Promise<void> {
-    return this.get(accountId).send(target, text, imagePaths, opts);
+    if (target.threadType === "members") return Promise.reject(new Error("Đích nhắn riêng thành viên phải gửi qua hàng chờ"));
+    return this.get(accountId).send({ ...target, threadType: target.threadType }, text, imagePaths, opts);
+  }
+
+  /**
+   * Thành viên hiện tại của nhóm để nhắn riêng: bỏ chính nick này và người đã xin không nhận tin chủ động.
+   * Tên lấy từ Zalo (dùng cho biến {tên}); ai không đọc được tên thì để trống.
+   */
+  async groupMembers(accountId: number, groupId: string): Promise<{ id: string; name: string }[]> {
+    const svc = this.get(accountId);
+    const detail = await svc.channel.groupDetail(groupId);
+    const own = svc.channel.getStatus().ownId ?? this.row(accountId)?.own_id ?? "";
+    const optedOut = new Set(svc.inbox.conversations(5000).filter((c) => c.no_proactive).map((c) => c.thread_id));
+    const ids = [...new Set(detail.memberIds)].filter((id) => id && id !== own && !optedOut.has(id));
+    const names = await svc.channel.memberNames(ids).catch(() => new Map<string, string>());
+    return ids.map((id) => ({ id, name: names.get(id) ?? "" }));
   }
 }
