@@ -166,6 +166,10 @@ details summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .picker { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; display: grid; gap: 2px; max-height: 220px; overflow-y: auto; background: var(--surface); }
 .picker button { width: 100%; justify-content: flex-start; border: none; background: none; padding: 6px 8px; min-height: 32px; }
 .picker button:hover:not(:disabled) { background: var(--item-hover); }
+/* Hàng nhóm: nút chọn nhóm chung giãn hết chỗ, nút "Nhắn riêng từng thành viên" chỉ rộng vừa chữ (quy tắc trên làm nó rộng 100% và đè lên tên nhóm). */
+.picker > li { min-width: 0; }
+.picker .picker-group > button:first-child { flex: 1; min-width: 0; width: auto; white-space: normal; text-align: left; }
+.picker .picker-group > .picker-members { flex: none; width: auto; color: var(--primary); }
 .grow { flex: 1; min-width: 0; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
 .thumb { position: relative; width: 76px; height: 76px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border-strong); padding: 0; }
