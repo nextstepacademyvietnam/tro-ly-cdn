@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng dẫn cài Trợ lý CDN cho nhân viên</title>
+<style>
+  @page { size: A4; margin: 14mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Be Vietnam Pro", "Segoe UI", Arial, sans-serif; color: #1a1d23; font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 2px; color: #0068ff; }
+  .sub { color: #5b6270; margin: 0 0 14px; }
+  .need { background: #f1f6ff; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; }
+  .need b { color: #0b4bb3; }
+  .need ul { margin: 4px 0 0; padding-left: 18px; }
+  .step { display: flex; gap: 12px; margin-bottom: 11px; page-break-inside: avoid; }
+  .num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #0068ff; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 11pt; }
+  .step h2 { font-size: 12pt; margin: 2px 0 3px; }
+  .step p, .step ul { margin: 0; }
+  .step ul { padding-left: 18px; }
+  code { font-family: Consolas, monospace; font-size: 9pt; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+  code.long { font-size: 7.8pt; white-space: nowrap; word-break: normal; }
+  a { color: #0068ff; }
+  .path { font-weight: 600; }
+  .note { border-left: 3px solid #f5a524; background: #fff8eb; padding: 8px 12px; margin-top: 12px; border-radius: 0 6px 6px 0; }
+  .note ul { margin: 2px 0 0; padding-left: 18px; }
+  .mgr { margin-top: 12px; border: 1px solid #dfe3ea; border-radius: 8px; padding: 9px 14px; font-size: 9.5pt; color: #3b414c; }
+  .mgr b { color: #1a1d23; }
+</style>
+</head>
+<body>
+  <h1>Cài Trợ lý CDN trên máy của bạn</h1>
+  <p class="sub">Trợ lý AI trả lời khách trên nick Zalo của bạn. Khoảng 15 phút là xong.</p>
+
+  <div class="need">
+    <b>Cần có trước:</b>
+    <ul>
+      <li>Máy tính Windows 10/11 hoặc Mac, bật thường xuyên (tắt máy thì trợ lý nghỉ).</li>
+      <li>Điện thoại có nick Zalo bán hàng của bạn.</li>
+      <li>Một gói AI: Claude Pro hoặc ChatGPT Plus trở lên (hoặc API key).</li>
+      <li><b>Mã kết nối</b> bắt đầu bằng <code>CDN1.</code> do quản lý gửi qua Zalo.</li>
+    </ul>
+  </div>
+
+  <div class="step"><div class="num">1</div><div>
+    <h2>Cài app</h2>
+    <ul>
+      <li><b>Windows:</b> tải và bấm đúp file<br><a href="https://github.com/nextstepacademyvietnam/tro-ly-cdn/releases/latest/download/Cai-dat-Tro-ly-CDN.cmd"><code class="long">github.com/nextstepacademyvietnam/tro-ly-cdn/releases/latest/download/Cai-dat-Tro-ly-CDN.cmd</code></a><br>Windows báo "đã bảo vệ máy tính" thì bấm <span class="path">Thông tin thêm → Vẫn chạy</span>.</li>
+      <li><b>Mac:</b> mở Terminal, dán dòng dưới rồi Enter:<br><code class="long">curl -fsSL https://github.com/nextstepacademyvietnam/tro-ly-cdn/releases/latest/download/install.sh | bash</code></li>
+    </ul>
+    <p>Cài xong app tự mở trên trình duyệt. Tạo tên đăng nhập và mật khẩu của riêng bạn.</p>
+  </div></div>
+
+  <div class="step"><div class="num">2</div><div>
+    <h2>Nối Zalo</h2>
+    <p><span class="path">Cài đặt → Kết nối Zalo → Đăng nhập bằng mã QR</span>, dùng Zalo trên điện thoại quét mã.
+    Khi app đang chạy, đừng mở Zalo Web (chat.zalo.me) bằng cùng nick.</p>
+  </div></div>
+
+  <div class="step"><div class="num">3</div><div>
+    <h2>Chọn AI</h2>
+    <p><span class="path">Cài đặt → Mô hình AI</span>: chọn gói bạn có, làm theo hướng dẫn trên màn, bấm <b>Kiểm tra kết nối</b> rồi <b>Lưu</b>.</p>
+  </div></div>
+
+  <div class="step"><div class="num">4</div><div>
+    <h2>Vào công ty</h2>
+    <p><span class="path">Cài đặt → Doanh nghiệp</span>: dán mã <code>CDN1.…</code>, nhập email, bấm gửi.
+    Mở email lấy <b>mã 6 số</b> (xem cả mục Spam), nhập vào app kèm tên hiển thị, ví dụ "Hưng Sales".</p>
+  </div></div>
+
+  <div class="step"><div class="num">5</div><div>
+    <h2>Cho trợ lý làm việc</h2>
+    <p>Vào <span class="path">Tính cách</span>, tạo một tính cách: cách xưng hô, tài liệu sản phẩm, đặt nhãn Zalo (VD "AI CSKH").
+    Để <b>Soạn nháp</b> vài ngày đầu. Gắn nhãn đó cho khách (trong app hay trên Zalo điện thoại đều được).
+    Mỗi ngày mở trang <span class="path">Hôm nay</span> để duyệt việc trợ lý cần bạn.</p>
+  </div></div>
+
+  <div class="note"><b>Lưu ý</b>
+    <ul>
+      <li>Không nhận được mã email: chờ khoảng 1 giờ rồi bấm gửi lại (hệ thống giới hạn số email mỗi giờ).</li>
+      <li>Tin nhắn khách chỉ nằm trên máy bạn. Quản lý chỉ thấy máy và nick Zalo nào đang chạy app.</li>
+      <li>Cần giúp: bấm biểu tượng con bọ ở góc dưới menu để báo lỗi, hoặc nhắn quản lý.</li>
+    </ul>
+  </div>
+
+  <div class="mgr"><b>Dành cho quản lý:</b> tạo mã ở <b>tro-ly-cdn-quan-ly.vercel.app → Thành viên → Tạo mã kết nối</b> (dùng 14 ngày, tối đa 50 người), gửi mã kèm file này. Nhân viên nối xong sẽ hiện ở Tổng quan.</div>
+</body>
+</html>

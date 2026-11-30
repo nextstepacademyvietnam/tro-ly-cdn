@@ -22,6 +22,7 @@ import {
   Sparkles,
   SunMoon,
   UserRound,
+  Lightbulb,
   UsersRound,
 } from "lucide-react";
 import { type Account, type Notice, api, prefs, setCurrentAccount } from "./api";
@@ -38,11 +39,12 @@ import { FeedbackDialog } from "./feedback/FeedbackDialog";
 import { OverviewPage } from "./pages/mkt/OverviewPage";
 import { ChannelsPage } from "./pages/mkt/ChannelsPage";
 import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
+import { InsightPage } from "./pages/InsightPage";
 import "./mkt.css";
 import "./care.css";
 
 type Status = { hasAdmin: boolean; user: { username: string } | null; version?: string; features?: { mkt?: boolean } };
-export type Page = "homnay" | "hop" | "schedules" | "groups" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
+export type Page = "homnay" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
 
@@ -51,6 +53,7 @@ const TITLES: Record<Page, string> = {
   hop: "Hộp thư",
   schedules: "Lịch gửi",
   groups: "Nhóm Zalo",
+  insight: "Insight khách hàng",
   profiles: "Tính cách",
   settings: "Cài đặt",
   mkt: "Tổng quan MKT",
@@ -58,7 +61,7 @@ const TITLES: Record<Page, string> = {
   "mkt-ketnoi": "Kết nối",
 };
 /** Tên mục trên menu (tiêu đề trang MKT dài hơn). */
-const NAV_LABEL: Partial<Record<Page, string>> = { mkt: "Tổng quan" };
+const NAV_LABEL: Partial<Record<Page, string>> = { mkt: "Tổng quan", insight: "Insight khách" };
 const THEME_LABEL: Record<Theme, string> = { system: "theo máy", light: "sáng", dark: "tối" };
 
 /** Theme chạy bằng class .dark trên <html> (khối .dark của tokens.css); "theo máy" nghe prefers-color-scheme. */
@@ -279,6 +282,7 @@ export function App() {
           {nav("hop", MessagesSquare, current?.unreadConversations)}
           {nav("schedules", CalendarClock, current?.activeSchedules)}
           {nav("groups", UsersRound, current?.trackedGroups)}
+          {nav("insight", Lightbulb)}
           {nav("profiles", Sparkles)}
           {mktOn && (
             <>
@@ -375,6 +379,11 @@ export function App() {
             {page === "groups" && (
               <div className="page">
                 <GroupsPage account={current} onGoAccounts={() => goSettings("zalo")} />
+              </div>
+            )}
+            {page === "insight" && (
+              <div className="page">
+                <InsightPage onOpenThread={(id) => goInbox("all", id)} onNeedEngine={() => goSettings("models")} />
               </div>
             )}
             {page === "profiles" && accountId && (

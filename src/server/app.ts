@@ -31,6 +31,9 @@ import { registerCrmRoutes } from "./routes/crm.js";
 import { DEFAULT_RULES, type LeadRules } from "../mkt/connectors/pancake.js";
 import { CareStore } from "../care/store.js";
 import { CareService } from "../care/service.js";
+import { InsightService } from "../insight/service.js";
+import { InsightStore } from "../insight/store.js";
+import { insightEnabledKey, insightLookbackKey, registerInsightRoutes } from "./routes/insight.js";
 import { registerProfileRoutes } from "./routes/profiles.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { AssistantStore } from "../core/assistantStore.js";
@@ -264,6 +267,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.dataDir) care.start();
   app.addHook("onClose", async () => care.stop());
   registerCareRoutes(app, { store: careStore, service: care, accounts, profiles });
+
+  // ---------- Insight khách hàng: ghi ý khách chia sẻ (câu nguyên văn), gom chủ đề, đánh giá của AI, xuất PDF / Excel ----------
+  const insightStore = new InsightStore(deps.db);
+  const insight = new InsightService({
+    store: insightStore,
+    account: (id) => accounts.replierAccount(id),
+    accountIds: () => accounts.list().map((a) => a.id),
+    engine: engineOrNull,
+    enabled: (id) => settings.get<boolean>(insightEnabledKey(id)) ?? true,
+    lookbackDays: (id) => settings.get<number>(insightLookbackKey(id)) ?? 30,
+    excluded: (id, thread) => admins.isAdmin(id, thread) || admins.cloudThread(id) === thread,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  if (deps.dataDir) insight.start();
+  app.addHook("onClose", async () => insight.stop());
+  registerInsightRoutes(app, { store: insightStore, service: insight, accounts, care: careStore, settings });
 
   // ---------- Khách chờ lâu, gợi ý gắn nhãn, học hỏi đáp từ chủ, canh kết nối Zalo ----------
   const assist = new AssistService({

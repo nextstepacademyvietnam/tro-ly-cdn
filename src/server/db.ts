@@ -518,6 +518,47 @@ const MIGRATIONS: string[] = [
      UNIQUE (schedule_id, planned_at, user_id)
    );
    CREATE INDEX member_sends_pending ON member_sends (account_id, status, id);`,
+  // v24: Insight khách hàng — ý khách chia sẻ (câu trích nguyên văn từ tin nhắn), chủ đề, tình trạng mua, đánh giá của AI.
+  `CREATE TABLE insight_topics (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     kind TEXT NOT NULL,
+     name TEXT NOT NULL,
+     norm TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     UNIQUE (account_id, kind, norm)
+   );
+   CREATE TABLE insight_items (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     message_id INTEGER NOT NULL,
+     kind TEXT NOT NULL,
+     topic_id INTEGER NOT NULL REFERENCES insight_topics(id) ON DELETE CASCADE,
+     idea TEXT NOT NULL DEFAULT '',
+     quote TEXT NOT NULL,
+     said_at INTEGER NOT NULL,
+     created_at INTEGER NOT NULL,
+     UNIQUE (account_id, message_id, kind, quote)
+   );
+   CREATE INDEX insight_items_time ON insight_items (account_id, said_at);
+   CREATE INDEX insight_items_topic ON insight_items (topic_id, said_at);
+   CREATE TABLE insight_threads (
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     scanned_until INTEGER NOT NULL DEFAULT 0,
+     buy_status TEXT NOT NULL DEFAULT 'khong_ro',
+     scanned_at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (account_id, thread_id)
+   );
+   CREATE TABLE insight_reports (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     from_at INTEGER NOT NULL,
+     to_at INTEGER NOT NULL,
+     data TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   );`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {
