@@ -9,7 +9,7 @@ import type { AssistantStore } from "../../core/assistantStore.js";
 import type { CareStore } from "../../care/store.js";
 import type { ScheduleStore } from "../../scheduler/store.js";
 import { WAIT_LOOKBACK_MS, WAIT_REPLY_MS } from "../../core/waiting.js";
-import { DEFAULT_CALL_WORDS } from "../../core/replyPolicy.js";
+import { DEFAULT_CALL_WORDS, GROUP_OWNER_TAKEOVER_MS, OWNER_TAKEOVER_MS } from "../../core/replyPolicy.js";
 import { DEFAULT_SEND_LIMITS, SEND_LIMIT_RANGE, limitsKey, normalizeLimits } from "../../core/sendLimits.js";
 import type { Settings } from "../settings.js";
 
@@ -216,6 +216,12 @@ export function registerAccountRoutes(
           gender: c.thread_type === "user" ? (s.contacts.get(c.thread_id)?.gender ?? "") : "",
           genderSource: c.thread_type === "user" ? (s.contacts.get(c.thread_id)?.source ?? "") : "",
           waitingHuman: c.handoff_until > now,
+          // Trợ lý đang nhường vì bạn vừa nhắn tay: nhường tới mốc này (0 = không nhường).
+          ownerUntil: (() => {
+            const at = s.inbox.ownerTakeoverAt(c.thread_id);
+            const until = at ? at + (c.thread_type === "group" ? GROUP_OWNER_TAKEOVER_MS : OWNER_TAKEOVER_MS) : 0;
+            return until > now ? until : 0;
+          })(),
           // Khách nhắn mà chưa ai trả lời quá 30 phút: mốc khách bắt đầu chờ (0 = không chờ).
           waitingReplySince: waiting.get(c.thread_id) ?? 0,
           // Gợi ý gắn nhãn (AI đoán), chỉ khi hội thoại chưa có nhãn trợ lý.

@@ -52,8 +52,15 @@ export function registerAssistantRoutes(app: FastifyInstance, accounts: AccountM
   });
 
   // ---------- Mở lại hội thoại đang chờ người thật ----------
-  app.post<{ Params: { id: string } }>("/api/zalo/conversations/:id/resume", async (req) => {
-    accounts.get(req.accountId).inbox.clearHandoff(req.params.id);
-    return { ok: true };
+  // Cũng dùng khi trợ lý đang nhường vì chủ vừa nhắn tay: bỏ khoảng nhường đó.
+  // answerNow: tin cuối là của khách thì cho trợ lý trả lời luôn (chạy nền, theo nháp / tự gửi của tính cách).
+  app.post<{ Params: { id: string }; Body: { answerNow?: boolean } }>("/api/zalo/conversations/:id/resume", async (req) => {
+    const accountId = req.accountId;
+    const threadId = req.params.id;
+    accounts.get(accountId).inbox.resumeAi(threadId);
+    const last = accounts.get(accountId).inbox.messages(threadId, 1)[0];
+    const answering = Boolean(req.body?.answerNow) && last?.direction === "in";
+    if (answering) void replier.answerNow(accountId, threadId).catch((err) => req.log.warn({ err }, "Trợ lý chưa trả lời được sau khi bật lại"));
+    return { ok: true, answering };
   });
 }
