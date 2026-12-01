@@ -26,6 +26,8 @@ function Members() {
   const isManager = member.role === "owner" || member.role === "manager";
   const [list, setList] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
+  /** Nick Zalo được giao của từng người (tên nick · mức). */
+  const [nicksOf, setNicksOf] = useState<Record<string, string[]>>({});
   const [newRole, setNewRole] = useState<Role>("sales");
   const [shown, setShown] = useState<{ code: string; text: string } | null>(null);
   const [msg, setMsg] = useState("");
@@ -34,6 +36,13 @@ function Members() {
   const load = useCallback(async () => {
     const { data } = await supabase().from("members").select("user_id, role, display_name, email, joined_at").eq("org_id", org).order("joined_at");
     setList((data ?? []) as Member[]);
+    const LV: Record<string, string> = { xem: "Chỉ xem", cham: "Chăm khách", quan_tri: "Quản trị" };
+    const { data: gs } = await supabase().from("account_grants").select("user_id, level, zalo_accounts(name)").eq("org_id", org);
+    const map: Record<string, string[]> = {};
+    for (const g of (gs ?? []) as unknown as { user_id: string; level: string; zalo_accounts: { name: string } | null }[]) {
+      (map[g.user_id] ??= []).push(`${g.zalo_accounts?.name ?? "nick"} · ${LV[g.level] ?? g.level}`);
+    }
+    setNicksOf(map);
     if (isManager) {
       const { data: inv } = await supabase().from("invites").select("*").eq("org_id", org).order("created_at", { ascending: false });
       setInvites((inv ?? []) as Invite[]);
@@ -80,6 +89,7 @@ function Members() {
                 <th>Tên</th>
                 <th>Email</th>
                 <th>Vai trò</th>
+                <th>Nick được giao</th>
                 <th>Vào từ</th>
                 <th />
               </tr>
@@ -101,6 +111,9 @@ function Members() {
                     ) : (
                       ROLE_LABEL[m.role]
                     )}
+                  </td>
+                  <td className="small">
+                    {m.role !== "sales" ? <span className="muted">Mọi nick công ty</span> : nicksOf[m.user_id]?.join(", ") || <span className="muted">—</span>}
                   </td>
                   <td className="muted">{new Date(m.joined_at).toLocaleDateString("vi-VN")}</td>
                   <td>

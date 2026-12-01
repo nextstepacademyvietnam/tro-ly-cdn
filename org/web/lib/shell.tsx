@@ -49,6 +49,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </div>
           {nav("/", "Tổng quan")}
           {nav("/thanh-vien", "Thành viên")}
+          {nav("/nick-zalo", "Nick Zalo")}
           <div className="side-foot small">
             <span className="muted">
               {member.display_name || state.email} · {ROLE_LABEL[member.role]}
