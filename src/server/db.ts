@@ -559,7 +559,22 @@ const MIGRATIONS: string[] = [
      data TEXT NOT NULL,
      created_at INTEGER NOT NULL
    );`,
-  // v25: chủ bật lại trợ lý khi trợ lý đang nhường vì chủ vừa nhắn tay. Tin chủ gửi trước mốc này không còn tính là "đang nhường".
+  // v25: Doanh nghiệp đợt A (nhánh doanh-nghiep-phan-quyen): nhân viên đăng nhập app bằng email công ty, nick Zalo
+  // "thuộc công ty", ghi ai gửi tin / duyệt nháp. Đặt sẵn ở đây cho đúng thứ tự máy chạy bản doanh nghiệp đã dùng
+  // (v25 = doanh nghiệp, v26 = ai_resumed_at); code dùng các bảng / cột này nằm ở nhánh doanh nghiệp.
+  `CREATE TABLE org_sessions (
+     token_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL,
+     email TEXT NOT NULL,
+     name TEXT NOT NULL DEFAULT '',
+     refresh_enc TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   ALTER TABLE accounts ADD COLUMN org_shared INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE messages ADD COLUMN actor TEXT NOT NULL DEFAULT '';
+   ALTER TABLE drafts ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';`,
+  // v26: chủ bật lại trợ lý khi trợ lý đang nhường vì chủ vừa nhắn tay. Tin chủ gửi trước mốc này không còn tính là "đang nhường".
   `ALTER TABLE conversations ADD COLUMN ai_resumed_at INTEGER NOT NULL DEFAULT 0;`,
 ];
 
