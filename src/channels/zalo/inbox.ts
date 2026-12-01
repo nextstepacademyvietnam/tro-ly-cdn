@@ -19,6 +19,8 @@ export interface ConversationRow {
   /** Đang chờ người thật tới mốc này (ms); 0 = không. */
   handoff_until: number;
   handoff_reason: string;
+  /** Mốc chủ bấm "Cho trợ lý trả lời tiếp" (0 = chưa từng). */
+  ai_resumed_at: number;
   /** 1 = khách đã xin không nhận tin chủ động. */
   no_proactive: number;
   /** Mốc chủ bấm "Không cần trả lời" (last_message_at lúc đó). */
@@ -224,6 +226,23 @@ export class Inbox {
       .prepare("SELECT MAX(created_at) AS t FROM messages WHERE account_id = ? AND thread_id = ? AND source = 'owner' AND kind <> 'scheduled'")
       .get(this.accountId, threadId) as { t: number | null };
     return r?.t ?? 0;
+  }
+
+  /**
+   * Mốc tính "trợ lý đang nhường vì chủ vừa nhắn tay": lần chủ gõ tay cuối, trừ khi chủ đã bấm bật lại trợ lý sau đó.
+   * Chủ nhắn tiếp sau khi bật lại thì trợ lý lại nhường như thường.
+   */
+  ownerTakeoverAt(threadId: string): number {
+    const last = this.lastOwnerAt(threadId);
+    const resumed = Number(this.conversation(threadId)?.ai_resumed_at ?? 0);
+    return last > resumed ? last : 0;
+  }
+
+  /** Chủ bật lại trợ lý cho hội thoại: bỏ khoảng nhường vì chủ nhắn tay, và mở lại nếu đang chờ người thật. */
+  resumeAi(threadId: string, now = Date.now()) {
+    this.db
+      .prepare("UPDATE conversations SET ai_resumed_at = ?, handoff_until = 0, handoff_reason = '' WHERE account_id = ? AND thread_id = ?")
+      .run(now, this.accountId, threadId);
   }
 
   setHandoff(threadId: string, until: number, reason: string) {

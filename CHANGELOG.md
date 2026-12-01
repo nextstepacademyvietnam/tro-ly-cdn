@@ -9,6 +9,9 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- Bạn nhắn tay cho khách thì trợ lý tạm nhường hội thoại đó (30 phút, trong nhóm 5 phút). Giờ trong lúc nhường, khung hội thoại ở Hộp thư có thẻ **"Bạn đang trả lời khách"** với nút **Cho trợ lý trả lời tiếp**: bấm là trợ lý trả lời lại ngay, không phải chờ hết giờ. Khách vừa nhắn mà chưa ai trả lời thì trợ lý trả lời luôn tin đó. Bạn nhắn tay lần nữa thì trợ lý lại nhường như thường.
+
 ## [0.4.0] - 2026-11-30
 
 ### Mới

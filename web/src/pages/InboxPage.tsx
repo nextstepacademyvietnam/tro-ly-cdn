@@ -39,6 +39,8 @@ interface Conversation {
   draftSince: number;
   firstMessageAt: number;
   waitingHuman: boolean;
+  /** Trợ lý đang nhường vì bạn vừa nhắn tay, tới mốc này (0 = không nhường). */
+  ownerUntil: number;
   handoff_reason: string;
   handoff_until: number;
   no_proactive: number;
@@ -767,6 +769,9 @@ function Thread({
             </div>
           </div>
         )}
+        {conversation.ownerUntil > now && !conversation.waitingHuman && conversation.bot.kind === "profile" && (
+          <OwnerTakeoverCard threadId={id} until={conversation.ownerUntil} isGroup={conversation.thread_type === "group"} onChanged={() => (load(), onChanged())} />
+        )}
         {conversation.waitingReplySince > 0 && conversation.pendingDrafts === 0 && !conversation.waitingHuman && (
           <WaitingCard conversation={conversation} profiles={profiles} now={now} onChanged={() => (load(), onChanged())} onAssign={onAssign} />
         )}
@@ -1167,6 +1172,44 @@ function CallAs({
             : "Hồ sơ Zalo chưa cho biết giới tính nên gọi là bạn. Biết rồi thì chọn lại."}
       </p>
       {error && <div className="notice bad small">{error}</div>}
+    </div>
+  );
+}
+
+/**
+ * Bạn vừa nhắn tay nên trợ lý đang nhường hội thoại này. Nhiều khi bạn chỉ chen một tin: bấm để trợ lý trả lời tiếp ngay,
+ * không phải chờ hết giờ nhường. Tin cuối là của khách thì trợ lý trả lời luôn tin đó.
+ */
+function OwnerTakeoverCard({ threadId, until, isGroup, onChanged }: { threadId: string; until: number; isGroup: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const resume = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/zalo/conversations/${encodeURIComponent(threadId)}/resume`, { body: { answerNow: true } });
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="task-card">
+      <div className="task-head">
+        <Hand aria-hidden />
+        Bạn đang trả lời {isGroup ? "trong nhóm" : "khách"} · trợ lý nhường tới {timeAndDay(until)}
+      </div>
+      <p className="small muted">
+        Trợ lý tạm im vì bạn vừa nhắn tay. Nếu bạn chỉ chen một tin, bấm nút để trợ lý trả lời tiếp ngay. Khách vừa nhắn mà chưa ai trả lời thì trợ lý trả lời luôn tin đó.
+      </p>
+      {error && <div className="notice bad small">{error}</div>}
+      <div className="task-actions">
+        <button type="button" className="primary" onClick={resume} disabled={busy}>
+          {busy ? "Đang bật lại…" : "Cho trợ lý trả lời tiếp"}
+        </button>
+      </div>
     </div>
   );
 }

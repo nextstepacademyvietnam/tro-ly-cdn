@@ -307,6 +307,39 @@ describe("luồng trả lời", () => {
     expect(t.calls).toHaveLength(1);
   });
 
+  it("chủ chen một tin rồi bật lại trợ lý: trợ lý trả lời tiếp ngay, không chờ hết 30 phút", async () => {
+    const t = setup({ sendMode: "auto" });
+    const own = ev({ isSelf: true, senderId: OWN, text: "Dạ để em gửi chị lịch nhé", receivedAt: NOW - 60_000 });
+    t.inbox.recordInbound(own);
+    await t.receive(ev({ text: "Còn chỗ tối nay không em?", receivedAt: NOW - 30_000 }));
+    expect(t.calls).toHaveLength(0); // đang nhường vì chủ vừa nhắn
+    expect(t.inbox.ownerTakeoverAt("u1")).toBe(NOW - 60_000);
+
+    // Chủ bấm "Cho trợ lý trả lời tiếp": tin cuối là của khách nên trợ lý trả lời luôn tin đó.
+    t.inbox.resumeAi("u1", NOW);
+    expect(t.inbox.ownerTakeoverAt("u1")).toBe(0);
+    expect(await t.replier.answerNow(1, "u1")).toBe(true);
+    expect(t.calls).toHaveLength(1);
+    expect(t.sent).toHaveLength(1);
+
+    // Tin cuối giờ là của trợ lý: bấm lại không làm gì, chờ khách nhắn tiếp.
+    expect(await t.replier.answerNow(1, "u1")).toBe(false);
+    await t.receive(ev({ text: "Ok em giữ cho chị 1 chỗ", receivedAt: NOW + 1000 }));
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it("bật lại trợ lý rồi chủ lại nhắn tay: trợ lý lại nhường như thường", async () => {
+    const t = setup({ sendMode: "auto" });
+    t.inbox.recordInbound(ev({ isSelf: true, senderId: OWN, text: "Dạ em chào chị", receivedAt: NOW - 300_000 }));
+    t.inbox.resumeAi("u1", NOW - 120_000); // bật lại sau tin chủ ở trên
+    expect(t.inbox.ownerTakeoverAt("u1")).toBe(0);
+    const own = ev({ isSelf: true, senderId: OWN, text: "Chị ơi em gọi chị nhé", receivedAt: NOW - 60_000 });
+    t.inbox.recordInbound(own);
+    expect(t.inbox.ownerTakeoverAt("u1")).toBe(NOW - 60_000);
+    await t.receive(ev({ text: "Ừ em gọi đi" }));
+    expect(t.calls).toHaveLength(0);
+  });
+
   it("AI lỗi: không gửi gì, báo chủ", async () => {
     const t = setup({ reply: new Error("hết hạn mức") });
     await t.receive(ev());
