@@ -64,6 +64,8 @@ export interface OrgDeps {
   nicks(): { name: string; state: string }[];
   /** Nick bật "thuộc công ty": báo vào bảng zalo_accounts để chủ / quản lý giao quyền. */
   sharedNicks?(): { localId: number; name: string; zaloUid: string; state: string }[];
+  /** Địa chỉ mở app từ xa (Cloudflare Tunnel), "" nếu không mở. */
+  remoteUrl?(): string;
   deviceName?: string;
   /** Tạo client Supabase (test thay bằng client giả). */
   client?: (url: string, anonKey: string) => SupabaseClient;
@@ -182,7 +184,7 @@ export class OrgConnection {
   async heartbeat(): Promise<void> {
     try {
       const { client, s } = await this.client();
-      const { error } = await client.from("devices").upsert({
+      const row = {
         id: s.deviceId,
         org_id: s.orgId,
         user_id: s.userId,
@@ -190,7 +192,10 @@ export class OrgConnection {
         app_version: this.d.version,
         nicks: this.d.nicks(),
         last_seen: new Date(this.now()).toISOString(),
-      });
+      };
+      let { error } = await client.from("devices").upsert({ ...row, remote_url: this.d.remoteUrl?.() ?? "" });
+      // Supabase chưa chạy 0004_mo_tu_xa.sql (chưa có cột remote_url): vẫn báo máy, chỉ thiếu nút Mở.
+      if (error && /remote_url/.test(error.message)) ({ error } = await client.from("devices").upsert(row));
       if (error) throw new Error(error.message);
       await this.syncNicks(client, s);
       const { data: me } = await client.from("members").select("role, display_name").eq("org_id", s.orgId).eq("user_id", s.userId).maybeSingle();

@@ -41,7 +41,18 @@ của người đó biến khỏi danh sách. Người chưa đăng nhập khôn
 - App: **Cài đặt → Doanh nghiệp → Nick Zalo thuộc công ty** (chủ máy bật cho từng nick). Màn đăng nhập có thêm **Đăng nhập bằng email công ty** khi máy đã nối công ty: nhân viên nhận mã 6 số, chỉ thấy nick được giao; mức Chỉ xem không nhắn, không duyệt nháp; Lịch gửi, Nhóm, Tính cách cần Quản trị nick; Cài đặt máy (mô hình AI, cập nhật, MKT, doanh nghiệp) chỉ chủ máy. App hỏi quyền bằng phiên của chính người đó, nhớ 60 giây. Hộp thư ghi tên nhân viên gửi tin / duyệt nháp.
 - Phải dán `0003_nick_quyen.sql` vào SQL Editor trước khi bật nick thuộc công ty (không có bảng thì app báo lỗi đồng bộ).
 
-Các đợt tiếp: B trang quản lý giao nick · C mở nick từ xa qua Cloudflare Tunnel · 2 kiến thức dùng chung · 3 bảng số liệu cả phòng · 4 giao / chuyển khách · 5 cài đặt dùng chung.
+## Đợt B — trang quản lý giao nick
+- Trang **Nick Zalo**: nick thuộc công ty theo máy, giao nhân viên theo mức, đổi mức, gỡ. Trang **Thành viên** có cột nick được giao.
+
+## Đợt C — mở nick từ xa (Cloudflare Tunnel)
+- Supabase: `0004_mo_tu_xa.sql` (cột `devices.remote_url`). Chưa chạy thì app vẫn đồng bộ, chỉ thiếu nút **Mở**.
+- App: **Cài đặt → Doanh nghiệp → Mở từ xa**. Bật lần đầu app tải `cloudflared` bản chính thức từ GitHub của Cloudflare (kiểm SHA256 theo ghi chú phát hành) vào `data/bin`, chạy tunnel trỏ vào `127.0.0.1:<cổng>`. App vẫn chỉ nghe trong máy, không mở cổng modem.
+  - **Địa chỉ tạm** `*.trycloudflare.com`: không cần tài khoản, đổi mỗi lần chạy lại (app báo địa chỉ mới lên trang quản lý). Cloudflare giới hạn số lần xin địa chỉ tạm (lỗi 429): app thử lại giãn dần 1, 2, 5, 10, 30 phút.
+  - **Địa chỉ cố định**: tạo tunnel trong Cloudflare Zero Trust (Networks → Tunnels), trỏ hostname (VD `cskh.congty.vn`) về `http://127.0.0.1:3000`, dán token + địa chỉ vào app. Nên dùng cho máy chung chạy lâu dài.
+- Gia cố khi qua tunnel: không tạo được tài khoản quản trị lần đầu; chặn dò mật khẩu theo IP thật (`Cf-Connecting-Ip`); cookie `Secure`; nhật ký đăng nhập từ xa (50 lần gần nhất) ở thẻ Mở từ xa.
+- Trang quản lý → Nick Zalo: nút **Mở** khi máy đang chạy và có địa chỉ.
+
+Các đợt tiếp: 2 kiến thức dùng chung · 3 bảng số liệu cả phòng · 4 giao / chuyển khách · 5 cài đặt dùng chung.
 
 ## Cài đặt (làm một lần)
 

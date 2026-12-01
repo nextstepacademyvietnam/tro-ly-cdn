@@ -25,6 +25,7 @@ import { Reports } from "../admin/reports.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
+import { Tunnel } from "../org/tunnel.js";
 import { type Access, FULL_ACCESS, decideAccess, needFor } from "../org/access.js";
 import { registerOrgRoutes } from "./routes/org.js";
 import { CrmService, hashPhone, phonesIn } from "../crm/service.js";
@@ -88,6 +89,8 @@ export interface AppDeps {
   mkt?: boolean;
   /** Tạo client Supabase cho bản doanh nghiệp (test thay bằng client giả). */
   orgClient?: (url: string, anonKey: string) => import("@supabase/supabase-js").SupabaseClient;
+  /** Cổng app đang nghe (cloudflared nối vào 127.0.0.1:cổng). */
+  port?: number;
 }
 
 declare module "fastify" {
@@ -118,12 +121,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Đăng nhập bằng email công ty (gắn sau khi tạo kết nối doanh nghiệp ở cuối hàm).
   let orgLogin: OrgLogin | null = null;
 
+  // Yêu cầu đi qua Cloudflare Tunnel (mở từ xa): cloudflared gắn IP thật vào Cf-Connecting-Ip và chạy https.
+  // App chỉ nghe 127.0.0.1 nên header này chỉ đến từ cloudflared (hoặc chính máy này).
+  const remoteIp = (req: import("fastify").FastifyRequest) => {
+    const h = req.headers["cf-connecting-ip"];
+    return typeof h === "string" && h ? h : "";
+  };
+  /** Khoá chặn dò mật khẩu: theo IP thật khi qua tunnel (không thì mọi người ngoài chung một IP 127.0.0.1). */
+  const who = (req: import("fastify").FastifyRequest) => remoteIp(req) || req.ip;
+  let tunnel: Tunnel | null = null;
   const setSession = (reply: import("fastify").FastifyReply, token: string) =>
     reply.setCookie(COOKIE, token, {
       path: "/",
       httpOnly: true,
       sameSite: "strict",
-      secure: deps.secureCookies ?? false,
+      // Qua tunnel là https: cookie chỉ gửi qua https.
+      secure: (deps.secureCookies ?? false) || Boolean(remoteIp(reply.request)) || reply.request.headers["x-forwarded-proto"] === "https",
       maxAge: 30 * 86_400,
     });
 
@@ -170,6 +183,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.post<{ Body: { username?: string; password?: string } }>("/api/setup", async (req, reply) => {
     if (auth.hasAdmin()) return reply.code(409).send({ error: "Đã có tài khoản quản trị" });
+    // Tạo tài khoản quản trị lần đầu chỉ làm trên chính máy, không qua đường mở từ xa.
+    if (remoteIp(req)) return reply.code(403).send({ error: "Tạo tài khoản quản trị trên chính máy chạy app" });
     try {
       const id = auth.createAdmin(req.body?.username ?? "", req.body?.password ?? "");
       setSession(reply, auth.startSession(id));
@@ -180,39 +195,41 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.post<{ Body: { username?: string; password?: string } }>("/api/login", async (req, reply) => {
-    if (limiter.blocked(req.ip)) {
+    if (limiter.blocked(who(req))) {
       return reply.code(429).send({ error: "Sai mật khẩu quá nhiều lần, thử lại sau 15 phút" });
     }
     const token = auth.login(req.body?.username ?? "", req.body?.password ?? "");
+    if (remoteIp(req)) tunnel?.recordLogin(`Mật khẩu máy (${req.body?.username ?? ""})`, remoteIp(req), Boolean(token));
     if (!token) {
-      limiter.fail(req.ip);
+      limiter.fail(who(req));
       return reply.code(401).send({ error: "Sai tên đăng nhập hoặc mật khẩu" });
     }
-    limiter.reset(req.ip);
+    limiter.reset(who(req));
     setSession(reply, token);
     return { ok: true };
   });
 
   // ---------- Đăng nhập bằng email công ty (nhân viên) ----------
   app.post<{ Body: { email?: string } }>("/api/auth/org/start", async (req, reply) => {
-    if (limiter.blocked(req.ip)) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
     try {
       await orgLogin!.begin(String(req.body?.email ?? ""));
     } catch (err) {
-      limiter.fail(req.ip);
+      limiter.fail(who(req));
       return reply.code(400).send({ error: (err as Error).message });
     }
     return { ok: true };
   });
   app.post<{ Body: { email?: string; token?: string } }>("/api/auth/org/verify", async (req, reply) => {
-    if (limiter.blocked(req.ip)) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
     try {
       const r = await orgLogin!.verify(String(req.body?.email ?? ""), String(req.body?.token ?? ""));
-      limiter.reset(req.ip);
+      if (remoteIp(req)) tunnel?.recordLogin(r.identity.email, remoteIp(req), true);
+      limiter.reset(who(req));
       setSession(reply, r.token);
       return { ok: true, name: r.identity.name };
     } catch (err) {
-      limiter.fail(req.ip);
+      limiter.fail(who(req));
       return reply.code(400).send({ error: (err as Error).message });
     }
   });
@@ -575,8 +592,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAdminRoutes(app, { accounts, admins, reports });
 
   // ---------- Bản doanh nghiệp: nối máy này với công ty trên Supabase (tắt sẵn) ----------
+  // Mở app ra Internet qua Cloudflare Tunnel (Cài đặt → Doanh nghiệp → Mở từ xa). Tắt sẵn.
+  tunnel = new Tunnel({
+    settings,
+    dataDir,
+    port: deps.port ?? 3000,
+    onUrl: () => void (org.info() && org.heartbeat()),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  const tunnelRef = tunnel;
+  if (deps.dataDir) void tunnelRef.start();
+  app.addHook("onClose", async () => tunnelRef.stop());
   const org = new OrgConnection({
     client: deps.orgClient,
+    remoteUrl: () => tunnelRef.publicUrl(),
     settings,
     version: deps.version ?? "",
     deviceName: os.hostname(),
@@ -594,6 +623,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.dataDir) org.start();
   app.addHook("onClose", async () => org.stop());
   registerOrgRoutes(app, org, {
+    tunnel: tunnelRef,
     setShared: (id, on) => {
       deps.db.prepare("UPDATE accounts SET org_shared = ? WHERE id = ?").run(on ? 1 : 0, id);
       orgLogin?.forget();

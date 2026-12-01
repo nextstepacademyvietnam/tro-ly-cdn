@@ -181,6 +181,153 @@ export function OrgPage() {
         )}
         {error && <div className="notice bad small">{error}</div>}
       </div>
+      <RemoteAccess />
     </section>
+  );
+}
+
+interface TunnelStatus {
+  enabled: boolean;
+  mode: "quick" | "named";
+  hostname: string;
+  hasToken: boolean;
+  state: "off" | "downloading" | "starting" | "running" | "error";
+  url: string;
+  error: string;
+  installed: boolean;
+  logins: { at: number; who: string; ip: string; ok: boolean }[];
+}
+const TUNNEL_STATE: Record<TunnelStatus["state"], string> = {
+  off: "Đang tắt",
+  downloading: "Đang tải cloudflared (bản chính thức của Cloudflare)…",
+  starting: "Đang mở…",
+  running: "Đang mở",
+  error: "Có lỗi",
+};
+
+/**
+ * Mở app trên máy này ra Internet qua Cloudflare Tunnel: người được giao nick (máy chung văn phòng) hoặc quản lý vào từ
+ * nơi khác bằng email công ty; bạn vào bằng mật khẩu máy. Không mở cổng modem; app vẫn chỉ nghe trong máy.
+ */
+function RemoteAccess() {
+  const [t, setT] = useState<TunnelStatus | null>(null);
+  const [mode, setMode] = useState<"quick" | "named">("quick");
+  const [token, setToken] = useState("");
+  const [hostname, setHostname] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const load = () =>
+    api<TunnelStatus>("/api/org/tunnel")
+      .then((r) => {
+        setT(r);
+        return r;
+      })
+      .catch(() => null);
+  useEffect(() => {
+    void load().then((r) => {
+      if (r) {
+        setMode(r.mode);
+        setHostname(r.hostname);
+      }
+    });
+  }, []);
+  // Đang tải / đang mở: hỏi lại mỗi 2 giây tới khi xong.
+  useEffect(() => {
+    if (!t || (t.state !== "downloading" && t.state !== "starting")) return;
+    const id = setInterval(() => void load(), 2000);
+    return () => clearInterval(id);
+  }, [t?.state]);
+  if (!t) return null;
+  const save = async (enabled: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      setT(await api<TunnelStatus>("/api/org/tunnel", { method: "PUT", body: { enabled, mode, hostname, ...(token ? { token } : {}) } }));
+      setToken("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(t.url).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="card stack">
+      <div className="row between">
+        <div>
+          <strong>Mở từ xa</strong>
+          <p className="muted small alert-intro">
+            Cho mở app trên máy này từ nơi khác (điện thoại, máy ở nhà, máy nhân viên) qua Cloudflare Tunnel, không cần mở cổng modem. Ai mở cũng phải
+            đăng nhập: nhân viên bằng email công ty (chỉ thấy nick được giao), bạn bằng mật khẩu máy. Dùng cho máy chung ở văn phòng chạy nick công ty,
+            hoặc để quản lý xem nick trên máy này. Máy tắt hoặc ngủ thì không mở được.
+          </p>
+        </div>
+        <button type="button" role="switch" aria-checked={t.enabled} aria-label="Mở từ xa" className="switch" disabled={busy} onClick={() => void save(!t.enabled)}>
+          <i />
+        </button>
+      </div>
+      <fieldset className="rep-group">
+        <legend>Kiểu địa chỉ</legend>
+        <label className="rep-check">
+          <input type="radio" name="tmode" checked={mode === "quick"} onChange={() => setMode("quick")} />
+          Địa chỉ tạm *.trycloudflare.com (không cần tài khoản; đổi mỗi lần app hoặc máy chạy lại, trang quản lý tự cập nhật nút Mở)
+        </label>
+        <label className="rep-check">
+          <input type="radio" name="tmode" checked={mode === "named"} onChange={() => setMode("named")} />
+          Địa chỉ cố định của công ty (VD https://cskh.congty.vn), cần tài khoản Cloudflare
+        </label>
+        {mode === "named" && (
+          <div className="stack-sm">
+            <label className="care-field">
+              <span>Địa chỉ cố định</span>
+              <input value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="https://cskh.congty.vn" />
+            </label>
+            <label className="care-field">
+              <span>Token tunnel {t.hasToken && "(đã lưu, để trống nếu không đổi)"}</span>
+              <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Cloudflare Zero Trust → Networks → Tunnels → Create → token" autoComplete="off" />
+            </label>
+          </div>
+        )}
+        {t.enabled && (mode !== t.mode || (mode === "named" && (hostname !== t.hostname || token))) && (
+          <div>
+            <button type="button" className="small-btn" disabled={busy} onClick={() => void save(true)}>
+              Lưu và mở lại
+            </button>
+          </div>
+        )}
+      </fieldset>
+      <div className="small">
+        Trạng thái: <b>{TUNNEL_STATE[t.state]}</b>
+        {t.url && (
+          <>
+            {" · "}
+            <a href={t.url} target="_blank" rel="noreferrer">
+              {t.url}
+            </a>{" "}
+            <button type="button" className="link small" onClick={() => void copy()}>
+              {copied ? "Đã chép" : "Chép địa chỉ"}
+            </button>
+          </>
+        )}
+      </div>
+      {(error || t.error) && <div className="notice bad small">{error || t.error}</div>}
+      {t.logins.length > 0 && (
+        <details className="small">
+          <summary>Đăng nhập từ xa gần đây ({t.logins.length})</summary>
+          <ul className="remote-log">
+            {t.logins.map((l) => (
+              <li key={`${l.at}-${l.ip}`}>
+                <span className="muted">{timeAndDay(l.at)}</span> {l.who} · {l.ip} · {l.ok ? "vào được" : <b className="danger">sai mật khẩu</b>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
