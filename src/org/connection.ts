@@ -216,6 +216,8 @@ export class OrgConnection {
   private async syncNicks(client: SupabaseClient, s: Saved) {
     if (!this.d.sharedNicks) return;
     const list = this.d.sharedNicks();
+    // Supabase chưa chạy 0003_nick_quyen.sql: chưa có nick nào bật thì bỏ qua, có thì báo cần chạy file.
+    const missing = (e: { code?: string; message: string } | null) => Boolean(e && (e.code === "PGRST205" || /zalo_accounts/.test(e.message) && /find|exist/i.test(e.message)));
     if (list.length) {
       const { error } = await client.from("zalo_accounts").upsert(
         list.map((n) => ({
@@ -229,12 +231,12 @@ export class OrgConnection {
         })),
         { onConflict: "device_id,local_id" },
       );
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(missing(error) ? "Supabase chưa có bảng nick Zalo: chạy file 0003_nick_quyen.sql trong SQL Editor" : error.message);
     }
     let del = client.from("zalo_accounts").delete().eq("device_id", s.deviceId);
     if (list.length) del = del.not("local_id", "in", `(${list.map((n) => n.localId).join(",")})`);
     const { error: derr } = await del;
-    if (derr) throw new Error(derr.message);
+    if (derr && !missing(derr)) throw new Error(derr.message);
   }
 
   /** Ngắt kết nối: gỡ máy khỏi danh sách (nếu được), xoá phiên trên máy. Dữ liệu trên máy giữ nguyên. */
