@@ -19,7 +19,7 @@ function fakeSupabase() {
       verifyOtp: async ({ token }: { token: string }) => {
         calls.push(`verify:${token}`);
         if (token !== "123456") return { data: { session: null, user: null }, error: { message: "Token has expired or is invalid" } };
-        session = { refresh_token: "r1", expires_at: Math.floor(Date.now() / 1000) + 3600 };
+        session = { refresh_token: "refresh-bi-mat-r1", expires_at: Math.floor(Date.now() / 1000) + 3600 };
         return { data: { session, user: { id: "u1" } }, error: null };
       },
       getSession: async () => ({ data: { session } }),
@@ -71,7 +71,7 @@ describe("kết nối doanh nghiệp", () => {
     const dev = [...t.sb.devices.values()][0]!;
     expect(dev).toMatchObject({ org_id: "o1", user_id: "u1", app_version: "0.3.0", nicks: [{ name: "Bot Hiếu", state: "connected" }] });
     const raw = JSON.stringify(t.db.prepare("SELECT value FROM settings WHERE key = 'org.connection'").get());
-    expect(raw).not.toContain("r1");
+    expect(raw).not.toContain("refresh-bi-mat-r1");
     t.org.stop();
   });
 
@@ -81,7 +81,7 @@ describe("kết nối doanh nghiệp", () => {
     await t.org.verify("123456", "Hưng");
     t.sb.dropSession();
     await t.org.heartbeat();
-    expect(t.sb.calls).toContain("refresh:r1");
+    expect(t.sb.calls).toContain("refresh:refresh-bi-mat-r1");
     t.sb.dropSession();
     await t.org.heartbeat();
     expect(t.sb.calls).toContain("refresh:r2");
