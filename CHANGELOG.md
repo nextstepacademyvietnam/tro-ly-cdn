@@ -9,6 +9,8 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+## [0.5.0] - 2026-12-01
+
 ### Mới
 - **Bản doanh nghiệp: phân quyền theo nick Zalo.** Máy đã nối công ty: ở **Cài đặt → Doanh nghiệp** bật **Thuộc công ty** cho nick dùng việc công ty. Nhân viên vào app trên máy đó bằng **email công ty** (nhận mã 6 số), chỉ thấy nick được giao, theo mức: **Chỉ xem**, **Chăm khách** (trả lời, duyệt nháp, gắn nhãn, CRM) hoặc **Quản trị nick** (tính cách, lịch gửi, nhóm). Cài đặt của máy chỉ chủ máy đổi được. Hộp thư ghi tên nhân viên đã gửi tin, duyệt nháp.
 - **Phân quyền chi tiết kiểu Pancake** (trang quản lý → Nick Zalo): ngoài mức, mỗi người trên mỗi nick có sáu việc bật / tắt riêng: **Xem SĐT khách**, **Lưu CRM**, **Xem số liệu**, **Xuất dữ liệu**, **Sửa tính cách**, **Lịch gửi & nhóm** (bấm là lưu). Tắt **Xem SĐT** thì app che số điện thoại khách (VD 091••••678) ở mọi chỗ trên nick đó. Nút **+ Thêm người** giao nick cho người trong công ty hoặc tạo mã kết nối mời người mới. Trang **Thành viên** có nút **Khoá**: tạm chặn một người (không vào được app lẫn trang quản lý) mà không phải gỡ quyền; mở khoá là dùng lại như cũ. Công ty tự dựng Supabase riêng: chạy thêm các file `0003` đến `0006` trong `org/supabase/migrations` (xem `org/README.md`).
