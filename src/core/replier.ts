@@ -216,7 +216,7 @@ export class Replier {
       offTag: this.profiles.offTag(accountId),
       paused: this.store.isPaused(accountId),
       ownId: acc.ownId(),
-      lastOwnerAt: acc.inbox.lastOwnerAt(event.threadId),
+      lastOwnerAt: acc.inbox.ownerTakeoverAt(event.threadId),
       now: this.now(),
       callWords: this.callWords?.(accountId) ?? DEFAULT_CALL_WORDS,
       lastAnsweredSenderAt: this.answered.get(`${accountId}:${event.threadId}:${event.senderId}`) ?? 0,
@@ -351,6 +351,35 @@ export class Replier {
       this.profiles.compose(profile.id, undefined, this.now()) +
       (isGroup ? "" : customerBlock(this.customerNote?.(acc.accountId, t.threadId) ?? ""));
     return engine.generate({ system, messages });
+  }
+
+  /**
+   * Chủ vừa bật lại trợ lý: nếu tin cuối của hội thoại là của khách (chưa ai trả lời), cho trợ lý xử lý tin đó ngay
+   * theo đúng luật thường (tính cách, nháp / tự gửi, im lặng trong nhóm). Tin cuối là của bạn hay của trợ lý thì thôi:
+   * trợ lý chờ khách nhắn tiếp. Trả true nếu đã cho trợ lý xử lý.
+   */
+  async answerNow(accountId: number, threadId: string): Promise<boolean> {
+    const acc = this.account(accountId);
+    if (!acc) return false;
+    const conv = acc.inbox.conversation(threadId);
+    if (!conv) return false;
+    const last = acc.inbox.messages(threadId, 1)[0];
+    if (!last || last.direction !== "in") return false;
+    const event: InboundEvent = {
+      threadId,
+      threadType: conv.thread_type,
+      senderId: last.sender_id || threadId,
+      displayName: last.sender_name || conv.name,
+      messageId: last.zalo_msg_id || String(last.id),
+      text: last.text,
+      isText: last.text !== null,
+      isSelf: false,
+      mentions: [],
+      msgType: last.kind,
+      receivedAt: last.created_at,
+    };
+    await this.process(accountId, event);
+    return true;
   }
 
   /**

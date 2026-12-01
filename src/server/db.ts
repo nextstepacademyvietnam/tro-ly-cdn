@@ -559,6 +559,8 @@ const MIGRATIONS: string[] = [
      data TEXT NOT NULL,
      created_at INTEGER NOT NULL
    );`,
+  // v25: chủ bật lại trợ lý khi trợ lý đang nhường vì chủ vừa nhắn tay. Tin chủ gửi trước mốc này không còn tính là "đang nhường".
+  `ALTER TABLE conversations ADD COLUMN ai_resumed_at INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {
