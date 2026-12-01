@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { type SupabaseClient, createClient } from "@supabase/supabase-js";
 import type { DB } from "../server/db.js";
-import { type Access, FULL_ACCESS, type Level } from "./access.js";
+import { type Access, FULL_ACCESS, type Level, NO_ACCESS, type Perm } from "./access.js";
 
 const SESSION_DAYS = 30;
 /** Nhớ quyền ngần này rồi hỏi lại Supabase (sếp đổi quyền thì tối đa ngần này mới có hiệu lực). */
@@ -69,7 +69,12 @@ export class OrgLogin {
     const { data, error } = await p.client.auth.verifyOtp({ email: e, token: token.trim(), type: "email" });
     if (error || !data.session || !data.user) throw new Error("Mã không đúng hoặc đã hết hạn");
     const { data: me } = await p.client.from("members").select("display_name").eq("org_id", org.orgId).eq("user_id", data.user.id).maybeSingle();
-    if (!me) throw new Error(`Email này không thuộc công ty "${org.orgName}" mà máy này đã nối`);
+    if (!me) {
+      // Bị quản lý khoá thì luật Supabase giấu luôn dòng thành viên: hỏi my_grants để báo đúng lý do.
+      const { data: g } = await p.client.rpc("my_grants", { p_device: org.deviceId });
+      if ((g as { locked?: boolean }[] | null)?.some((r) => r.locked)) throw new Error("Tài khoản của bạn đang bị quản lý công ty tạm khoá");
+      throw new Error(`Email này không thuộc công ty "${org.orgName}" mà máy này đã nối`);
+    }
     this.pending.delete(e);
     const identity: OrgIdentity = { userId: data.user.id, email: e, name: String((me as { display_name?: string }).display_name || e.split("@")[0]) };
     const raw = crypto.randomBytes(32).toString("base64url");
@@ -105,7 +110,7 @@ export class OrgLogin {
    */
   async access(token: string): Promise<Access> {
     const id = this.identity(token);
-    if (!id) return { owner: false, levels: new Map(), role: "" };
+    if (!id) return NO_ACCESS;
     if (this.isDeviceOwner(id.userId)) return FULL_ACCESS;
     const hit = this.cache.get(id.userId);
     if (hit && this.now() - hit.at < GRANTS_TTL_MS) return hit.access;
@@ -124,7 +129,7 @@ export class OrgLogin {
   private async fetchAccess(token: string, id: OrgIdentity): Promise<Access> {
     const hit = this.cache.get(id.userId);
     const org = this.d.org();
-    if (!org) return { owner: false, levels: new Map(), role: "" };
+    if (!org) return NO_ACCESS;
     try {
       let s = this.live.get(id.userId);
       if (!s || s.exp - this.now() < 120_000) {
@@ -140,13 +145,21 @@ export class OrgLogin {
       const client = s.client;
       const { data, error } = await client.rpc("my_grants", { p_device: org.deviceId });
       if (error) throw new Error(error.message);
-      const rows = (data ?? []) as { local_id: number; level: Level; role: string }[];
-      const access: Access = { owner: false, levels: new Map(rows.map((r) => [Number(r.local_id), r.level])), role: rows[0]?.role ?? "" };
+      const rows = (data ?? []) as { local_id: number | null; level: Level; perms?: string[] | null; role: string; locked?: boolean }[];
+      const nicks = rows.filter((r) => r.local_id !== null && !r.locked);
+      const access: Access = {
+        owner: false,
+        levels: new Map(nicks.map((r) => [Number(r.local_id), r.level])),
+        // Supabase cũ (chưa chạy 0005) không trả perms: theo mặc định của mức.
+        perms: new Map(nicks.filter((r) => Array.isArray(r.perms)).map((r) => [Number(r.local_id), new Set(r.perms as Perm[])])),
+        role: rows.find((r) => r.role)?.role ?? "",
+        locked: rows.some((r) => r.locked),
+      };
       this.cache.set(id.userId, { at: this.now(), access });
       return access;
     } catch (err) {
       this.d.log?.("Không hỏi được quyền công ty", { user: id.email, err: (err as Error).message });
-      return hit?.access ?? { owner: false, levels: new Map(), role: "" };
+      return hit?.access ?? NO_ACCESS;
     }
   }
 

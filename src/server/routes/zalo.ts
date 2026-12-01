@@ -1,3 +1,4 @@
+import { PERMS, hasPerm } from "../../org/access.js";
 import fs from "node:fs";
 import path from "node:path";
 import { parseStoredAttachment } from "../../channels/zalo/media.js";
@@ -60,6 +61,8 @@ export function registerAccountRoutes(
   };
 
   app.get("/api/accounts", async (req) => ({
+    // Quản lý đã khoá người này: giao diện báo rõ thay vì "chưa được giao nick".
+    locked: Boolean(req.access?.locked),
     // Nhân viên đăng nhập bằng email công ty: chỉ thấy nick được giao, kèm mức quyền.
     accounts: await Promise.all(accounts.list().filter((a) => !req.access || req.access.owner || req.access.levels.has(a.id)).map(async (a) => {
       const s = accounts.get(a.id);
@@ -72,6 +75,8 @@ export function registerAccountRoutes(
         id: a.id,
         // Mức quyền của người đang xem trên nick này (chủ máy: quan_tri).
         level,
+        // Ô quyền (giống Pancake): giao diện ẩn nút người này không dùng được.
+        perms: PERMS.filter((p) => !req.access || hasPerm(req.access, a.id, p)),
         name: a.name,
         offTag: a.off_tag,
         state: st.state,

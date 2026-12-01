@@ -26,7 +26,8 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
 import { Tunnel } from "../org/tunnel.js";
-import { type Access, FULL_ACCESS, decideAccess, needFor } from "../org/access.js";
+import { type Access, FULL_ACCESS, NO_ACCESS, decideAccess, hasPerm, needFor, permFor } from "../org/access.js";
+import { hasMaskedPhone, maskPhones } from "../org/mask.js";
 import { registerOrgRoutes } from "./routes/org.js";
 import { CrmService, hashPhone, phonesIn } from "../crm/service.js";
 import { ZaloMatcher } from "../crm/zaloMatch.js";
@@ -437,7 +438,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       req.access = FULL_ACCESS;
       return;
     }
-    const got = orgLogin ? await orgLogin.access(req.cookies[COOKIE]!) : { owner: false, levels: new Map(), role: "" };
+    const got = orgLogin ? await orgLogin.access(req.cookies[COOKIE]!) : NO_ACCESS;
     // Nick chủ máy đã tắt "thuộc công ty" thì không ai khác vào được, dù Supabase chưa kịp cập nhật.
     const shared = sharedIds();
     const access = got.owner ? got : { ...got, levels: new Map([...got.levels].filter(([id]) => shared.has(id))) };
@@ -447,8 +448,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const first = [...access.levels.keys()].find((id) => accounts.row(id));
       if (!asked && first) req.accountId = first;
     }
-    const d = decideAccess(access, needFor(req.method, url), req.accountId);
+    const d = decideAccess(access, needFor(req.method, url), req.accountId, permFor(req.method, url));
     if (!d.ok) return reply.code(403).send({ error: d.error });
+    // Người không được xem số điện thoại gửi lại số đã che (VD lưu CRM): từ chối để không ghi đè số thật.
+    if (req.body && !hasPerm(access, req.accountId, "so_dien_thoai") && hasMaskedPhone(JSON.stringify(req.body))) {
+      return reply.code(400).send({ error: "Số điện thoại đang bị che với bạn nên không sửa được trường này" });
+    }
+  });
+  // Che số điện thoại khách trong mọi phản hồi JSON / CSV của nick, với người không có ô "Xem số điện thoại".
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (typeof payload !== "string" || !req.access || req.access.owner) return payload;
+    if (!req.url.startsWith("/api/") || hasPerm(req.access, req.accountId, "so_dien_thoai")) return payload;
+    const type = String(reply.getHeader("content-type") ?? "");
+    return /json|csv|text\/plain/.test(type) ? maskPhones(payload) : payload;
   });
   registerProfileRoutes(app, profiles, accounts, engineOrNull);
   registerScheduleRoutes(app, schedules);

@@ -11,6 +11,7 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ### Mới
 - **Bản doanh nghiệp: phân quyền theo nick Zalo.** Máy đã nối công ty: ở **Cài đặt → Doanh nghiệp** bật **Thuộc công ty** cho nick dùng việc công ty. Nhân viên vào app trên máy đó bằng **email công ty** (nhận mã 6 số), chỉ thấy nick được giao, theo mức: **Chỉ xem**, **Chăm khách** (trả lời, duyệt nháp, gắn nhãn, CRM) hoặc **Quản trị nick** (tính cách, lịch gửi, nhóm). Cài đặt của máy chỉ chủ máy đổi được. Hộp thư ghi tên nhân viên đã gửi tin, duyệt nháp.
+- **Phân quyền chi tiết kiểu Pancake** (trang quản lý → Nick Zalo): ngoài mức, mỗi người trên mỗi nick có sáu ô tick: **Xem SĐT**, **Xuất dữ liệu**, **Số liệu**, **Lưu CRM**, **Tính cách**, **Lịch gửi**. Tắt **Xem SĐT** thì app che số điện thoại khách (VD 091••••678) ở mọi chỗ trên nick đó. Nút **+ Thêm mới** giao nick cho người trong công ty hoặc tạo mã kết nối mời người mới. Trang **Thành viên** có nút **Khoá**: tạm chặn một người (không vào được app lẫn trang quản lý) mà không phải gỡ quyền; mở khoá là dùng lại như cũ.
 - **Mở từ xa** (Cài đặt → Doanh nghiệp): mở app trên máy này từ điện thoại hay máy khác qua Cloudflare Tunnel, không cần mở cổng modem. Ai mở cũng phải đăng nhập (email công ty hoặc mật khẩu máy); xem được nhật ký đăng nhập từ xa. Dùng địa chỉ tạm (không cần tài khoản) hoặc địa chỉ cố định của công ty.
 
 ## [0.4.0] - 2026-11-30

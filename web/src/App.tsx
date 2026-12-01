@@ -25,7 +25,7 @@ import {
   Lightbulb,
   UsersRound,
 } from "lucide-react";
-import { type Account, LEVEL_LABEL, type Notice, api, prefs, setCurrentAccount } from "./api";
+import { type Account, LEVEL_LABEL, type Notice, api, can, prefs, setCurrentAccount, setCurrentPerms } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
 import { type InboxMode, InboxPage } from "./pages/InboxPage";
 import { GroupsPage } from "./pages/GroupsPage";
@@ -136,9 +136,11 @@ export function App() {
   }, []);
   useTheme(theme);
 
+  const [locked, setLocked] = useState(false);
   const loadAccounts = useCallback(async () => {
-    const r = await api<{ accounts: Account[] }>("/api/accounts");
+    const r = await api<{ accounts: Account[]; locked?: boolean }>("/api/accounts");
     setAccounts(r.accounts);
+    setLocked(Boolean(r.locked));
     setAccountId((cur) => {
       const saved = cur ?? Number(prefs.get("account"));
       const id = r.accounts.some((a) => a.id === saved) ? saved : (r.accounts[0]?.id ?? null);
@@ -211,10 +213,11 @@ export function App() {
 
   const current = accounts.find((a) => a.id === accountId);
   // Mức quyền trên nick đang chọn: trang quản trị nick (Lịch gửi, Nhóm, Tính cách, Cài đặt) chỉ hiện khi đủ quyền.
-  const level = current?.level ?? "quan_tri";
-  const canAdmin = level === "quan_tri";
-  const ADMIN_PAGES: Page[] = ["schedules", "groups", "profiles"];
-  if (!isOwner && ((ADMIN_PAGES.includes(page) && !canAdmin) || page === "settings")) setTimeout(() => go("homnay"));
+  // Ô quyền (kiểu Pancake) trên nick đang chọn: Lịch gửi & Nhóm cần ô lich_gui, Tính cách cần tinh_cach, Insight cần so_lieu.
+  setCurrentPerms(isOwner ? null : current?.perms);
+  const pagePerm: Partial<Record<Page, Parameters<typeof can>[0]>> = { schedules: "lich_gui", groups: "lich_gui", profiles: "tinh_cach", insight: "so_lieu" };
+  const allowed = (p: Page) => isOwner || !pagePerm[p] || can(pagePerm[p]!);
+  if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
     <button type="button" className="nav-item" aria-current={page === p ? "page" : undefined} onClick={() => go(p)}>
@@ -299,10 +302,10 @@ export function App() {
           </Popover>
           {nav("homnay", House, current?.needsAction)}
           {nav("hop", MessagesSquare, current?.unreadConversations)}
-          {(isOwner || canAdmin) && nav("schedules", CalendarClock, current?.activeSchedules)}
-          {(isOwner || canAdmin) && nav("groups", UsersRound, current?.trackedGroups)}
-          {nav("insight", Lightbulb)}
-          {(isOwner || canAdmin) && nav("profiles", Sparkles)}
+          {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
+          {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
+          {allowed("insight") && nav("insight", Lightbulb)}
+          {allowed("profiles") && nav("profiles", Sparkles)}
           {mktOn && (
             <>
               <div className="nav-section">MKT</div>
@@ -373,10 +376,11 @@ export function App() {
           <main className="main-body">
             <div className="page">
               <div className="card stack">
-                <strong>Bạn chưa được giao nick Zalo nào trên máy này</strong>
+                <strong>{locked ? "Tài khoản của bạn đang bị tạm khoá" : "Bạn chưa được giao nick Zalo nào trên máy này"}</strong>
                 <p className="muted">
-                  Nhờ chủ công ty hoặc quản lý mở trang quản lý, mục Nick Zalo, giao cho bạn nick cần dùng. Giao xong, tải lại trang này
-                  (trong khoảng một phút).
+                  {locked
+                    ? "Chủ công ty hoặc quản lý đã tạm khoá tài khoản của bạn. Nick được giao vẫn giữ nguyên; khi được mở khoá, tải lại trang này (trong khoảng một phút)."
+                    : "Nhờ chủ công ty hoặc quản lý mở trang quản lý, mục Nick Zalo, giao cho bạn nick cần dùng. Giao xong, tải lại trang này (trong khoảng một phút)."}
                 </p>
               </div>
             </div>

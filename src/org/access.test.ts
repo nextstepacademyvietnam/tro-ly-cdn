@@ -5,7 +5,50 @@ import { buildApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { SecretBox } from "../server/secrets.js";
 import { Settings } from "../server/settings.js";
-import { decideAccess, needFor } from "./access.js";
+import { decideAccess, needFor, permFor } from "./access.js";
+import { hasMaskedPhone, maskPhones } from "./mask.js";
+
+describe("ô quyền cho từng đường dẫn", () => {
+  it.each([
+    ["GET", "/api/insight/export", "xuat_du_lieu"],
+    ["GET", "/api/groups/g1/events.csv", "xuat_du_lieu"],
+    ["GET", "/api/insight?days=7", "so_lieu"],
+    ["GET", "/api/groups/g1/stats", "so_lieu"],
+    ["PUT", "/api/crm/k1", "luu_crm"],
+    ["POST", "/api/crm/k1/save", "luu_crm"],
+    ["POST", "/api/crm/refresh", null],
+    ["PUT", "/api/profiles/2", "tinh_cach"],
+    ["POST", "/api/profiles/2/faqs", "tinh_cach"],
+    ["PUT", "/api/groups/g1/persona", "tinh_cach"],
+    ["POST", "/api/schedules/3/send-now", "lich_gui"],
+    ["POST", "/api/groups/g1/welcome/5/cancel", "lich_gui"],
+    ["GET", "/api/groups/scan", "lich_gui"],
+    ["GET", "/api/schedules", null],
+    ["GET", "/api/zalo/conversations", null],
+  ])("%s %s → %s", (m, u, perm) => {
+    expect(permFor(m, u)).toBe(perm);
+  });
+
+  it("ô quyền: mặc định theo mức, đặt riêng thì theo đặt riêng; bị khoá thì chặn hết", () => {
+    const xem = { owner: false, role: "sales", levels: new Map([[1, "xem" as const]]) };
+    expect(decideAccess(xem, "xem", 1, "so_lieu")).toEqual({ ok: true });
+    expect(decideAccess(xem, "xem", 1, "tinh_cach")).toMatchObject({ ok: false, error: expect.stringMatching(/tính cách/) });
+    const rieng = { ...xem, perms: new Map([[1, new Set(["tinh_cach" as const])]]) };
+    expect(decideAccess(rieng, "xem", 1, "tinh_cach")).toEqual({ ok: true });
+    expect(decideAccess(rieng, "xem", 1, "so_lieu")).toMatchObject({ ok: false });
+    expect(decideAccess({ ...xem, locked: true }, "xem", 1)).toMatchObject({ ok: false, error: expect.stringMatching(/khoá/) });
+  });
+});
+
+describe("che số điện thoại", () => {
+  it("che số Việt Nam, giữ id Zalo, mốc thời gian, số tiền", () => {
+    expect(maskPhones("Gọi em 0912345678 nhé")).toBe("Gọi em 091••••678 nhé");
+    expect(maskPhones("sđt: 0912 345 678, +84 912.345.678")).toBe("sđt: 091••••678, 849•••••678");
+    expect(maskPhones('{"uid":"8401234567890123","at":1796119587457,"gia":"8.400.000.000"}')).toBe('{"uid":"8401234567890123","at":1796119587457,"gia":"8.400.000.000"}');
+    expect(hasMaskedPhone('{"phone":"091••••678"}')).toBe(true);
+    expect(hasMaskedPhone('{"phone":"0912345678"}')).toBe(false);
+  });
+});
 
 describe("mức quyền cho từng đường dẫn", () => {
   it.each([
@@ -16,9 +59,10 @@ describe("mức quyền cho từng đường dẫn", () => {
     ["POST", "/api/zalo/conversations/assign", "cham"],
     ["PUT", "/api/crm/k1", "cham"],
     ["POST", "/api/crm/refresh", "quan_tri"],
-    ["PUT", "/api/profiles/1", "quan_tri"],
-    ["POST", "/api/schedules", "quan_tri"],
-    ["PUT", "/api/groups/g1/welcome", "quan_tri"],
+    ["PUT", "/api/profiles/1", "xem"],
+    ["POST", "/api/schedules", "xem"],
+    ["PUT", "/api/groups/g1/welcome", "xem"],
+    ["PUT", "/api/zalo/limits", "quan_tri"],
     ["POST", "/api/zalo/login", "quan_tri"],
     ["PUT", "/api/assistant", "quan_tri"],
     ["GET", "/api/admin-zalo", "quan_tri"],
@@ -44,7 +88,7 @@ describe("mức quyền cho từng đường dẫn", () => {
 });
 
 /** Supabase giả: email → user id; refresh token "rt-<user>"; my_grants đọc từ bảng quyền giả. */
-function fakeSupabase(users: Record<string, string>, grants: Record<string, { local_id: number; level: string }[]>) {
+function fakeSupabase(users: Record<string, string>, grants: Record<string, { local_id: number | null; level: string | null; perms?: string[]; locked?: boolean }[]>) {
   return (): SupabaseClient => {
     let current = "";
     const c = {
@@ -62,10 +106,10 @@ function fakeSupabase(users: Record<string, string>, grants: Record<string, { lo
         },
       },
       from: () => {
-        const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: current ? { display_name: `NV ${current}` } : null }) };
+        const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: current && !grants[current]?.some((g) => g.locked) ? { display_name: `NV ${current}` } : null }) };
         return q;
       },
-      rpc: async () => ({ data: (grants[current] ?? []).map((g) => ({ ...g, is_device_owner: false, role: "sales" })), error: null }),
+      rpc: async () => ({ data: (grants[current] ?? []).map((g) => ({ is_device_owner: false, role: "sales", locked: false, ...g })), error: null }),
     };
     return c as unknown as SupabaseClient;
   };
@@ -75,8 +119,13 @@ describe("nhân viên đăng nhập bằng email công ty", () => {
   async function setup() {
     const db = openDb(":memory:");
     const box = new SecretBox(crypto.randomBytes(32));
-    const users = { "chu@nsg.vn": "u-chu", "xem@nsg.vn": "u-xem", "cham@nsg.vn": "u-cham" };
-    const grants = { "u-xem": [{ local_id: 1, level: "xem" }], "u-cham": [{ local_id: 1, level: "cham" }] };
+    const users = { "chu@nsg.vn": "u-chu", "xem@nsg.vn": "u-xem", "cham@nsg.vn": "u-cham", "che@nsg.vn": "u-che", "khoa@nsg.vn": "u-khoa" };
+    const grants: Parameters<typeof fakeSupabase>[1] = {
+      "u-xem": [{ local_id: 1, level: "xem" }],
+      "u-cham": [{ local_id: 1, level: "cham", perms: ["so_dien_thoai", "so_lieu", "luu_crm"] }],
+      "u-che": [{ local_id: 1, level: "cham", perms: ["luu_crm", "tinh_cach"] }],
+      "u-khoa": [],
+    };
     const app = await buildApp({ db, box, orgClient: fakeSupabase(users, grants) });
     await app.ready();
     // Chủ máy tạo mật khẩu, thêm nick thứ 2, nối máy vào công ty (u-chu là người nối).
@@ -94,8 +143,36 @@ describe("nhân viên đăng nhập bằng email công ty", () => {
       expect(r.statusCode).toBe(200);
       return String(r.headers["set-cookie"]).split(";")[0]!;
     };
-    return { app, db, owner, login };
+    return { app, db, owner, login, grants };
   }
+
+  it("ô quyền và che số: không có ô Xem SĐT thì số trong phản hồi bị che và không gửi lại số đã che được", async () => {
+    const { app, db, login } = await setup();
+    db.prepare("INSERT INTO contacts (account_id, user_id, name) VALUES (1, 'kh1', 'Chị Lan 0912345678')").run();
+    const che = await login("che@nsg.vn");
+    const h = { cookie: che, "x-cdn-account": "1" };
+    expect((await app.inject({ url: "/api/contacts?ids=kh1", headers: h })).json().contacts.kh1.name).toBe("Chị Lan 091••••678");
+    const accs = (await app.inject({ url: "/api/accounts", headers: { cookie: che } })).json();
+    expect(accs.accounts[0].perms).toEqual(["luu_crm", "tinh_cach"]);
+    const bad = await app.inject({ method: "PUT", url: "/api/crm/kh1", headers: h, payload: { phone: "091••••678" } });
+    expect(bad.statusCode).toBe(400);
+    // Có ô tính cách dù chỉ là Chăm khách: qua bước quyền; không có ô số liệu thì bị chặn.
+    expect((await app.inject({ method: "PUT", url: "/api/profiles/1", headers: h, payload: {} })).statusCode).not.toBe(403);
+    expect((await app.inject({ url: "/api/insight", headers: h })).statusCode).toBe(403);
+    const cham = await login("cham@nsg.vn");
+    expect((await app.inject({ url: "/api/contacts?ids=kh1", headers: { cookie: cham, "x-cdn-account": "1" } })).json().contacts.kh1.name).toBe("Chị Lan 0912345678");
+  });
+
+  it("bị khoá: không đăng nhập được, báo rõ lý do; đang trong phiên thì bị chặn", async () => {
+    const { app, login, grants } = await setup();
+    const c = await login("che@nsg.vn");
+    grants["u-khoa"] = [{ local_id: null, level: null, locked: true }];
+    await app.inject({ method: "POST", url: "/api/auth/org/start", payload: { email: "khoa@nsg.vn" } });
+    const r = await app.inject({ method: "POST", url: "/api/auth/org/verify", payload: { email: "khoa@nsg.vn", token: "123456" } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatch(/khoá/);
+    expect((await app.inject({ url: "/api/zalo/conversations", headers: { cookie: c, "x-cdn-account": "1" } })).statusCode).toBe(200);
+  });
 
   it("màn đăng nhập biết máy đã nối công ty; người không thuộc công ty không vào được", async () => {
     const { app } = await setup();

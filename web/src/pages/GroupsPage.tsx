@@ -22,7 +22,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { type Account, type Profile, api, getCurrentAccount, uploadImage } from "../api";
+import { can, type Account, type Profile, api, getCurrentAccount, uploadImage } from "../api";
 import { CallWordsCard } from "./CallWordsCard";
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { Popover } from "../ui";
@@ -419,10 +419,10 @@ function GroupDetail({ group, connected, onBack, onChanged }: { group: GroupSumm
             <RefreshCw aria-hidden />
             {busy ? "Đang đối chiếu…" : "Đối chiếu ngay"}
           </button>
-          <a className="btn-outline" href={csv} download>
+          {can("xuat_du_lieu") && <a className="btn-outline" href={csv} download>
             <Download aria-hidden />
             Xuất CSV
-          </a>
+          </a>}
         </div>
       </div>
       {msg && <div className="notice ok small">{msg}</div>}
@@ -663,10 +663,10 @@ function MembersTab({ base, from, to, csv, version }: { base: string; from: numb
           <Search aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm tên thành viên" aria-label="Tìm tên thành viên" />
         </label>
-        <a className="btn-outline" href={csv} download>
+        {can("xuat_du_lieu") && <a className="btn-outline" href={csv} download>
           <Download aria-hidden />
           Xuất CSV
-        </a>
+        </a>}
       </div>
       <ul className="grp-event-list">
         {!events &&

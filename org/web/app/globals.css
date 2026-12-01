@@ -73,3 +73,15 @@ a.button.primary { background: var(--primary); color: var(--primary-foreground);
 .grant-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .grant-add select { min-width: 0; max-width: 100%; }
 .levels { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }
+
+/* Phân quyền kiểu Pancake: bảng ô tick theo nick, hộp Thêm mới 2 thẻ */
+.perm-table th.perm-col, .perm-table td.perm-col { text-align: center; white-space: nowrap; }
+.perm-table th.perm-col { font-size: 12px; cursor: help; }
+.perm-table tr.group-row td { background: var(--muted, #f4f4f5); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; color: var(--muted-foreground, #71717a); padding-top: 6px; padding-bottom: 6px; }
+.perm-table input[type="checkbox"] { width: 16px; height: 16px; }
+.add-box { border: 1px solid var(--border-strong, #e4e4e7); border-radius: 10px; padding: 12px; display: grid; gap: 12px; }
+.tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border-strong, #e4e4e7); }
+.tabs [role="tab"] { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; font-weight: 500; color: var(--muted-foreground, #71717a); }
+.tabs [role="tab"][aria-selected="true"] { color: inherit; border-bottom-color: var(--primary); }
+.tabs .push { margin-left: auto; }
+.nick-head .row { display: flex; gap: 8px; align-items: center; }

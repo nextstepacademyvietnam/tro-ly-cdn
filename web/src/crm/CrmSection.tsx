@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { api } from "../api";
+import { can, api } from "../api";
 
 interface CrmMatch {
   table: string;
@@ -193,7 +193,7 @@ function LeadSaver({ threadId, view, onSaved }: { threadId: string; view: CrmVie
           Đã lưu vào CRM{tables ? ` (${view.saved.map((s) => labelOf(s.table)).join(", ")})` : ""} lúc {when(view.saved[0]!.at)}.
         </p>
       )}
-      {!open && (
+      {!open && can("luu_crm") && (
         <button type="button" className="small-btn" onClick={start}>
           {view.saved.length ? "Cập nhật trong CRM" : view.matches.length ? "Lưu thêm vào CRM" : "Lưu vào CRM"}
         </button>
