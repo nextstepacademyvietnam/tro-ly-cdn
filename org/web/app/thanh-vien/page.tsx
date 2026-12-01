@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Shell, useOrg } from "@/lib/shell";
 import { ROLE_LABEL, type Role, connectCode, supabase, timeLeft } from "@/lib/supabase";
+import { useToast } from "@/lib/toast";
 
 interface Member {
   user_id: string;
@@ -31,8 +32,9 @@ function Members() {
   const [nicksOf, setNicksOf] = useState<Record<string, string[]>>({});
   const [newRole, setNewRole] = useState<Role>("sales");
   const [shown, setShown] = useState<{ code: string; text: string } | null>(null);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
+  const toast = useToast();
+  const setMsg = (t: string) => t && toast.show(t);
+  const setError = (t: string) => t && toast.show(t, true);
 
   const load = useCallback(async () => {
     // Supabase chưa chạy 0005 thì chưa có cột locked: đọc lại không có cột đó.
@@ -234,8 +236,7 @@ function Members() {
         </div>
       )}
       <Permissions />
-      {msg && <div className="notice ok">{msg}</div>}
-      {error && <div className="notice bad">{error}</div>}
+      {toast.view}
     </div>
   );
 }

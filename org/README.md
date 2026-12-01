@@ -57,6 +57,8 @@ của người đó biến khỏi danh sách. Người chưa đăng nhập khôn
 - Sáu ô: **Xem SĐT** (`so_dien_thoai`), **Xuất dữ liệu** (`xuat_du_lieu`), **Số liệu** (`so_lieu`), **Lưu CRM** (`luu_crm`), **Tính cách** (`tinh_cach`), **Lịch gửi** (`lich_gui`). Mặc định: Chỉ xem = Số liệu; Chăm khách = Xem SĐT, Số liệu, Lưu CRM; Quản trị nick = cả sáu. Chủ máy, chủ công ty, quản lý luôn đủ.
 - App (`src/org/access.ts` `permFor`): mỗi đường dẫn API cần mức và có thể cần một ô. Tính cách, Lịch gửi giao riêng được cho người chỉ có mức Xem / Chăm khách. Không có ô Xem SĐT: mọi phản hồi JSON / CSV của nick đó bị che số (`src/org/mask.ts`, VD 091••••678) ngay trên máy chủ, và gửi lại số đã che (VD lưu CRM) bị từ chối để không ghi đè số thật.
 - Trang quản lý → **Nick Zalo**: mỗi nick một bảng, nhóm Toàn quyền ở trên, người được giao ở dưới với mức và hàng ô tick; nút **+ Thêm mới** có 2 thẻ: thêm người trong công ty / tạo mã kết nối. **Thành viên**: nút **Khoá / Mở khoá**. Đổi quyền, khoá có hiệu lực trên máy trong khoảng một phút (app nhớ quyền 60 giây).
+- Supabase `0006_bao_khoa.sql`: hàm `my_locked_orgs()` để trang quản lý báo "đang bị tạm khoá" thay vì mời tạo công ty mới.
+- Giao diện trang Nick Zalo: mỗi người một dòng (mức + nút bật / tắt việc được làm thêm, bấm là lưu, có thông báo nhỏ); người toàn quyền gom một dòng; hướng dẫn mức / việc thu gọn ở đầu trang.
 - Chưa chạy 0005 thì trang quản lý ẩn ô tick và nút khoá, app dùng mặc định theo mức.
 
 Các đợt tiếp (theo kế hoạch tham khảo Pancake): chia hội thoại / xoay vòng · ca làm việc · thống kê nhân viên, nhật ký thay đổi.

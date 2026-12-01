@@ -17,7 +17,7 @@ export const useOrg = () => useContext(Ctx)!;
 export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
-  const [state, setState] = useState<{ userId: string; email: string; members: Membership[] } | null>(null);
+  const [state, setState] = useState<{ userId: string; email: string; members: Membership[]; locked: string[] } | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -25,7 +25,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!data.session) return router.replace("/dang-nhap");
     const { data: rows, error } = await supabase().from("members").select("org_id, role, display_name, orgs(id, name)").eq("user_id", data.session.user.id);
     if (error) return setError(error.message);
-    setState({ userId: data.session.user.id, email: data.session.user.email ?? "", members: (rows ?? []) as unknown as Membership[] });
+    // Không thấy công ty nào: có thể đang bị khoá (luật giấu dòng thành viên), hỏi riêng để không mời nhầm "Tạo công ty".
+    let locked: string[] = [];
+    if (!rows?.length) {
+      const { data: l } = await supabase().rpc("my_locked_orgs");
+      locked = ((l ?? []) as { org_name: string }[]).map((x) => x.org_name);
+    }
+    setState({ userId: data.session.user.id, email: data.session.user.email ?? "", members: (rows ?? []) as unknown as Membership[], locked });
   }, [router]);
   useEffect(() => {
     void load();
@@ -33,6 +39,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   if (error) return <div className="auth"><div className="notice bad">{error}</div></div>;
   if (!state) return null;
+  if (!state.members.length && state.locked.length)
+    return (
+      <div className="auth">
+        <div className="card">
+          <h1>Tài khoản đang bị tạm khoá</h1>
+          <p className="muted">
+            Chủ công ty hoặc quản lý của <b>{state.locked.join(", ")}</b> đã tạm khoá tài khoản {state.email}. Nhờ họ mở khoá ở trang Thành viên; mở xong, tải lại
+            trang này.
+          </p>
+          <button type="button" onClick={() => supabase().auth.signOut().then(() => router.replace("/dang-nhap"))}>
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    );
   if (!state.members.length) return <CreateOrg email={state.email} onDone={load} />;
   const member = state.members[0]!;
   const nav = (href: string, label: string) => (
