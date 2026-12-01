@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 
-type Status = { platform?: string; installKind?: "launcher" | "git" | "folder" };
+type Status = { platform?: string; installKind?: "launcher" | "git" | "folder"; orgLogin?: { orgName: string } | null };
 
 /** Cách đặt lại mật khẩu ngay trên máy cài app, theo hệ điều hành và cách cài. */
 function ResetHelp({ status }: { status: Status }) {
@@ -48,7 +48,65 @@ function ResetHelp({ status }: { status: Status }) {
   );
 }
 
+/** Nhân viên đăng nhập bằng email công ty (máy đã nối công ty): nhập email → nhận mã 6 số → vào, chỉ thấy nick được giao. */
+function OrgLoginForm({ orgName, onDone, onBack }: { orgName: string; onDone: () => void; onBack: () => void }) {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      if (!sent) {
+        await api("/api/auth/org/start", { body: { email } });
+        setSent(true);
+      } else {
+        await api("/api/auth/org/verify", { body: { email, token: code } });
+        onDone();
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="card auth" onSubmit={submit}>
+      <h1>Trợ lý CDN</h1>
+      <p className="muted">
+        Đăng nhập bằng email của bạn trong công ty <b>{orgName}</b>. Bạn sẽ thấy các nick Zalo quản lý đã giao cho mình.
+      </p>
+      <label>
+        Email công ty
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required disabled={sent} />
+      </label>
+      {sent && (
+        <label>
+          Mã 6 số gửi tới email
+          <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" required autoFocus />
+        </label>
+      )}
+      {error && <p className="error">{error}</p>}
+      <button className="primary" disabled={busy}>
+        {busy ? "Đang xử lý…" : sent ? "Đăng nhập" : "Gửi mã"}
+      </button>
+      {sent && (
+        <button type="button" className="link auth-forgot" onClick={() => (setSent(false), setCode(""))}>
+          Đổi email / gửi lại mã
+        </button>
+      )}
+      <button type="button" className="link auth-forgot" onClick={onBack}>
+        Đăng nhập bằng mật khẩu máy
+      </button>
+    </form>
+  );
+}
+
 export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: () => void }) {
+  const [viaOrg, setViaOrg] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -74,6 +132,14 @@ export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: ()
       setBusy(false);
     }
   };
+
+  if (viaOrg && status.orgLogin) {
+    return (
+      <div className="center">
+        <OrgLoginForm orgName={status.orgLogin.orgName} onDone={onDone} onBack={() => setViaOrg(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className="center">
@@ -114,6 +180,11 @@ export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: ()
           </button>
         )}
         {!firstRun && forgot && <ResetHelp status={status} />}
+        {!firstRun && status.orgLogin && (
+          <button type="button" className="auth-org" onClick={() => setViaOrg(true)}>
+            Nhân viên {status.orgLogin.orgName}? Đăng nhập bằng email công ty
+          </button>
+        )}
       </form>
     </div>
   );

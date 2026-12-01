@@ -539,3 +539,13 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .dash-go { width: 28px; color: var(--muted); }
 .dash-go svg { width: 16px; height: 16px; }
 @media (max-width: 860px) { .dash { grid-template-columns: minmax(0, 1fr); } .dash-bar-row { grid-template-columns: 100px minmax(0, 1fr) 32px; } }
+
+/* ----- Doanh nghiệp: nhân viên đăng nhập bằng email công ty ----- */
+.auth-org { justify-self: stretch; font-size: 13px; }
+.ws-badge { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--primary-light); color: var(--primary-ink); font-size: 11px; font-weight: 500; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.org-nicks { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; background: var(--background); }
+.org-nicks p { margin: 0; line-height: 1.5; }
+.org-nick-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.org-nick-list li { display: flex; align-items: center; gap: 10px; }
+.org-nick-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-log { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }

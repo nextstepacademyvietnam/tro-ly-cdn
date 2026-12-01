@@ -11,6 +11,15 @@ export const setCurrentAccount = (id: number | null) => {
 };
 export const getCurrentAccount = () => currentAccount;
 
+/** Ô quyền trên nick đang chọn (nhân viên đăng nhập bằng email công ty). null = đủ quyền (chủ máy). */
+export type Perm = "so_dien_thoai" | "xuat_du_lieu" | "so_lieu" | "luu_crm" | "tinh_cach" | "lich_gui";
+let currentPerms: Perm[] | null = null;
+export const setCurrentPerms = (perms: Perm[] | null | undefined) => {
+  currentPerms = perms ?? null;
+};
+/** Người đang dùng có ô quyền này trên nick đang chọn không (máy chủ vẫn kiểm lại; đây chỉ để ẩn nút). */
+export const can = (perm: Perm) => !currentPerms || currentPerms.includes(perm);
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (init.body) headers["content-type"] = "application/json";
@@ -125,8 +134,14 @@ export interface CheckResult {
   hint?: string;
 }
 
+/** Mức quyền trên một nick khi nhân viên đăng nhập bằng email công ty (chủ máy: quan_tri). */
+export type Level = "xem" | "cham" | "quan_tri";
+export const LEVEL_LABEL: Record<Level, string> = { xem: "Chỉ xem", cham: "Chăm khách", quan_tri: "Quản trị nick" };
+
 export interface Account {
   id: number;
+  level?: Level;
+  perms?: Perm[];
   name: string;
   offTag: string;
   state: string;

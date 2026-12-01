@@ -24,6 +24,10 @@ import { AdminCommands, AdminStore } from "../admin/commands.js";
 import { Reports } from "../admin/reports.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { OrgConnection } from "../org/connection.js";
+import { OrgLogin, type OrgIdentity } from "../org/login.js";
+import { Tunnel } from "../org/tunnel.js";
+import { type Access, FULL_ACCESS, NO_ACCESS, decideAccess, hasPerm, needFor, permFor } from "../org/access.js";
+import { hasMaskedPhone, maskPhones } from "../org/mask.js";
 import { registerOrgRoutes } from "./routes/org.js";
 import { CrmService, hashPhone, phonesIn } from "../crm/service.js";
 import { ZaloMatcher } from "../crm/zaloMatch.js";
@@ -84,11 +88,18 @@ export interface AppDeps {
   mktFetch?: typeof fetch;
   /** Bật mục MKT (chỉ máy NSG). Tắt thì không có route /api/mkt/* và không chạy lịch lấy số. */
   mkt?: boolean;
+  /** Tạo client Supabase cho bản doanh nghiệp (test thay bằng client giả). */
+  orgClient?: (url: string, anonKey: string) => import("@supabase/supabase-js").SupabaseClient;
+  /** Cổng app đang nghe (cloudflared nối vào 127.0.0.1:cổng). */
+  port?: number;
 }
 
 declare module "fastify" {
   interface FastifyRequest {
-    user: { id: number; username: string } | null;
+    /** org: đăng nhập bằng email công ty (nhân viên); không có = mật khẩu máy (chủ máy, toàn quyền). */
+    user: { id: number; username: string; org?: OrgIdentity } | null;
+    /** Quyền của người đang dùng trên các nick (đặt ở preHandler). */
+    access: Access | null;
   }
 }
 
@@ -107,21 +118,36 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   await app.register(fastifyCookie);
   app.decorateRequest("user", null);
+  app.decorateRequest("access", null);
+  // Đăng nhập bằng email công ty (gắn sau khi tạo kết nối doanh nghiệp ở cuối hàm).
+  let orgLogin: OrgLogin | null = null;
 
+  // Yêu cầu đi qua Cloudflare Tunnel (mở từ xa): cloudflared gắn IP thật vào Cf-Connecting-Ip và chạy https.
+  // App chỉ nghe 127.0.0.1 nên header này chỉ đến từ cloudflared (hoặc chính máy này).
+  const remoteIp = (req: import("fastify").FastifyRequest) => {
+    const h = req.headers["cf-connecting-ip"];
+    return typeof h === "string" && h ? h : "";
+  };
+  /** Khoá chặn dò mật khẩu: theo IP thật khi qua tunnel (không thì mọi người ngoài chung một IP 127.0.0.1). */
+  const who = (req: import("fastify").FastifyRequest) => remoteIp(req) || req.ip;
+  let tunnel: Tunnel | null = null;
   const setSession = (reply: import("fastify").FastifyReply, token: string) =>
     reply.setCookie(COOKIE, token, {
       path: "/",
       httpOnly: true,
       sameSite: "strict",
-      secure: deps.secureCookies ?? false,
+      // Qua tunnel là https: cookie chỉ gửi qua https.
+      secure: (deps.secureCookies ?? false) || Boolean(remoteIp(reply.request)) || reply.request.headers["x-forwarded-proto"] === "https",
       maxAge: 30 * 86_400,
     });
 
   const PUBLIC = new Set(["/api/status", "/api/setup", "/api/login"]);
   app.addHook("onRequest", async (req, reply) => {
-    req.user = auth.userForToken(req.cookies[COOKIE]);
+    const local = auth.userForToken(req.cookies[COOKIE]);
+    const viaOrg = local ? null : orgLogin?.identity(req.cookies[COOKIE]);
+    req.user = local ?? (viaOrg ? { id: 0, username: viaOrg.email, org: viaOrg } : null);
     const url = req.url.split("?")[0];
-    if (url.startsWith("/api/") && !PUBLIC.has(url) && !(deps.mkt && url.startsWith(MKT_PUBLIC_PREFIX)) && !req.user) {
+    if (url.startsWith("/api/") && !PUBLIC.has(url) && !url.startsWith("/api/auth/") && !(deps.mkt && url.startsWith(MKT_PUBLIC_PREFIX)) && !req.user) {
       return reply.code(401).send({ error: "Cần đăng nhập" });
     }
   });
@@ -136,7 +162,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Tài khoản ----------
   app.get("/api/status", async (req) => ({
     hasAdmin: auth.hasAdmin(),
-    user: req.user ? { username: req.user.username } : null,
+    user: req.user
+      ? {
+          username: req.user.username,
+          kind: req.user.org ? "org" : "local",
+          name: req.user.org?.name ?? req.user.username,
+          email: req.user.org?.email ?? "",
+          orgName: req.user.org ? (org.info()?.orgName ?? "") : "",
+          // Chủ máy: mật khẩu máy, hoặc email của người đã nối máy vào công ty.
+          owner: !req.user.org || (orgLogin?.isDeviceOwner(req.user.org.userId) ?? false),
+        }
+      : null,
+    // Màn đăng nhập hiện thêm "Đăng nhập bằng email công ty" khi máy đã nối công ty.
+    orgLogin: orgLogin?.available() ? { orgName: org.info()?.orgName ?? "" } : null,
     version: deps.version ?? "",
     // Để màn đăng nhập chỉ đúng cách đặt lại mật khẩu cho máy này.
     platform: process.platform,
@@ -146,6 +184,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.post<{ Body: { username?: string; password?: string } }>("/api/setup", async (req, reply) => {
     if (auth.hasAdmin()) return reply.code(409).send({ error: "Đã có tài khoản quản trị" });
+    // Tạo tài khoản quản trị lần đầu chỉ làm trên chính máy, không qua đường mở từ xa.
+    if (remoteIp(req)) return reply.code(403).send({ error: "Tạo tài khoản quản trị trên chính máy chạy app" });
     try {
       const id = auth.createAdmin(req.body?.username ?? "", req.body?.password ?? "");
       setSession(reply, auth.startSession(id));
@@ -156,21 +196,48 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.post<{ Body: { username?: string; password?: string } }>("/api/login", async (req, reply) => {
-    if (limiter.blocked(req.ip)) {
+    if (limiter.blocked(who(req))) {
       return reply.code(429).send({ error: "Sai mật khẩu quá nhiều lần, thử lại sau 15 phút" });
     }
     const token = auth.login(req.body?.username ?? "", req.body?.password ?? "");
+    if (remoteIp(req)) tunnel?.recordLogin(`Mật khẩu máy (${req.body?.username ?? ""})`, remoteIp(req), Boolean(token));
     if (!token) {
-      limiter.fail(req.ip);
+      limiter.fail(who(req));
       return reply.code(401).send({ error: "Sai tên đăng nhập hoặc mật khẩu" });
     }
-    limiter.reset(req.ip);
+    limiter.reset(who(req));
     setSession(reply, token);
     return { ok: true };
   });
 
+  // ---------- Đăng nhập bằng email công ty (nhân viên) ----------
+  app.post<{ Body: { email?: string } }>("/api/auth/org/start", async (req, reply) => {
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      await orgLogin!.begin(String(req.body?.email ?? ""));
+    } catch (err) {
+      limiter.fail(who(req));
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    return { ok: true };
+  });
+  app.post<{ Body: { email?: string; token?: string } }>("/api/auth/org/verify", async (req, reply) => {
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      const r = await orgLogin!.verify(String(req.body?.email ?? ""), String(req.body?.token ?? ""));
+      if (remoteIp(req)) tunnel?.recordLogin(r.identity.email, remoteIp(req), true);
+      limiter.reset(who(req));
+      setSession(reply, r.token);
+      return { ok: true, name: r.identity.name };
+    } catch (err) {
+      limiter.fail(who(req));
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.post("/api/logout", async (req, reply) => {
     auth.logout(req.cookies[COOKIE]);
+    orgLogin?.logout(req.cookies[COOKIE]);
     reply.clearCookie(COOKIE, { path: "/" });
     return { ok: true };
   });
@@ -361,6 +428,40 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAssistRoutes(app, { accounts, assist, replier, profiles, assistant, ownerAlerts });
 
   registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings);
+  // Phân quyền theo nick khi nhân viên đăng nhập bằng email công ty (sau khi đã biết req.accountId ở trên).
+  const sharedIds = () =>
+    new Set((deps.db.prepare("SELECT id FROM accounts WHERE org_shared = 1").all() as { id: number }[]).map((r) => r.id));
+  app.addHook("preHandler", async (req, reply) => {
+    const url = req.url.split("?")[0]!;
+    if (!url.startsWith("/api/")) return;
+    if (!req.user?.org) {
+      req.access = FULL_ACCESS;
+      return;
+    }
+    const got = orgLogin ? await orgLogin.access(req.cookies[COOKIE]!) : NO_ACCESS;
+    // Nick chủ máy đã tắt "thuộc công ty" thì không ai khác vào được, dù Supabase chưa kịp cập nhật.
+    const shared = sharedIds();
+    const access = got.owner ? got : { ...got, levels: new Map([...got.levels].filter(([id]) => shared.has(id))) };
+    req.access = access;
+    if (!access.owner && !access.levels.has(req.accountId)) {
+      const asked = Number(req.headers["x-cdn-account"] ?? (req.query as { account?: string } | undefined)?.account);
+      const first = [...access.levels.keys()].find((id) => accounts.row(id));
+      if (!asked && first) req.accountId = first;
+    }
+    const d = decideAccess(access, needFor(req.method, url), req.accountId, permFor(req.method, url));
+    if (!d.ok) return reply.code(403).send({ error: d.error });
+    // Người không được xem số điện thoại gửi lại số đã che (VD lưu CRM): từ chối để không ghi đè số thật.
+    if (req.body && !hasPerm(access, req.accountId, "so_dien_thoai") && hasMaskedPhone(JSON.stringify(req.body))) {
+      return reply.code(400).send({ error: "Số điện thoại đang bị che với bạn nên không sửa được trường này" });
+    }
+  });
+  // Che số điện thoại khách trong mọi phản hồi JSON / CSV của nick, với người không có ô "Xem số điện thoại".
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (typeof payload !== "string" || !req.access || req.access.owner) return payload;
+    if (!req.url.startsWith("/api/") || hasPerm(req.access, req.accountId, "so_dien_thoai")) return payload;
+    const type = String(reply.getHeader("content-type") ?? "");
+    return /json|csv|text\/plain/.test(type) ? maskPhones(payload) : payload;
+  });
   registerProfileRoutes(app, profiles, accounts, engineOrNull);
   registerScheduleRoutes(app, schedules);
   registerAssistantRoutes(app, accounts, assistant, replier);
@@ -503,16 +604,46 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAdminRoutes(app, { accounts, admins, reports });
 
   // ---------- Bản doanh nghiệp: nối máy này với công ty trên Supabase (tắt sẵn) ----------
+  // Mở app ra Internet qua Cloudflare Tunnel (Cài đặt → Doanh nghiệp → Mở từ xa). Tắt sẵn.
+  tunnel = new Tunnel({
+    settings,
+    dataDir,
+    port: deps.port ?? 3000,
+    onUrl: () => void (org.info() && org.heartbeat()),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  const tunnelRef = tunnel;
+  if (deps.dataDir) void tunnelRef.start();
+  app.addHook("onClose", async () => tunnelRef.stop());
   const org = new OrgConnection({
+    client: deps.orgClient,
+    remoteUrl: () => tunnelRef.publicUrl(),
     settings,
     version: deps.version ?? "",
     deviceName: os.hostname(),
     nicks: () => accounts.list().map((a) => ({ name: a.name, state: accounts.get(a.id).channel.getStatus().state })),
+    sharedNicks: () =>
+      accounts
+        .list()
+        .filter((a) => sharedIds().has(a.id))
+        .map((a) => {
+          const st = accounts.get(a.id).channel.getStatus();
+          return { localId: a.id, name: a.name, zaloUid: st.ownId ?? a.own_id ?? "", state: st.state };
+        }),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });
   if (deps.dataDir) org.start();
   app.addHook("onClose", async () => org.stop());
-  registerOrgRoutes(app, org);
+  registerOrgRoutes(app, org, {
+    tunnel: tunnelRef,
+    setShared: (id, on) => {
+      deps.db.prepare("UPDATE accounts SET org_shared = ? WHERE id = ?").run(on ? 1 : 0, id);
+      orgLogin?.forget();
+      void org.heartbeat();
+    },
+    shared: () => [...sharedIds()],
+  });
+  orgLogin = new OrgLogin({ db: deps.db, box: deps.box, org: () => org.info(), client: deps.orgClient, log: (msg, extra) => app.log.warn(extra ?? {}, msg) });
   registerFeedbackRoutes(app, {
     url: deps.feedbackUrl ?? null,
     version: deps.version ?? "",

@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Shell, useOrg } from "@/lib/shell";
-import { ROLE_LABEL, type Role, connectCode, supabase, timeAgo } from "@/lib/supabase";
+import { ROLE_LABEL, type Role, connectCode, supabase, timeLeft } from "@/lib/supabase";
+import { useToast } from "@/lib/toast";
 
 interface Member {
   user_id: string;
@@ -9,6 +10,7 @@ interface Member {
   display_name: string;
   email: string;
   joined_at: string;
+  locked?: boolean;
 }
 interface Invite {
   code: string;
@@ -26,14 +28,26 @@ function Members() {
   const isManager = member.role === "owner" || member.role === "manager";
   const [list, setList] = useState<Member[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
+  /** Nick Zalo được giao của từng người (tên nick · mức). */
+  const [nicksOf, setNicksOf] = useState<Record<string, string[]>>({});
   const [newRole, setNewRole] = useState<Role>("sales");
   const [shown, setShown] = useState<{ code: string; text: string } | null>(null);
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
+  const toast = useToast();
+  const setMsg = (t: string) => t && toast.show(t);
+  const setError = (t: string) => t && toast.show(t, true);
 
   const load = useCallback(async () => {
-    const { data } = await supabase().from("members").select("user_id, role, display_name, email, joined_at").eq("org_id", org).order("joined_at");
-    setList((data ?? []) as Member[]);
+    // Supabase chưa chạy 0005 thì chưa có cột locked: đọc lại không có cột đó.
+    let r: { data: unknown[] | null; error: { message: string } | null } = await supabase().from("members").select("user_id, role, display_name, email, joined_at, locked").eq("org_id", org).order("joined_at");
+    if (r.error && /locked/.test(r.error.message)) r = await supabase().from("members").select("user_id, role, display_name, email, joined_at").eq("org_id", org).order("joined_at");
+    setList((r.data ?? []) as Member[]);
+    const LV: Record<string, string> = { xem: "Chỉ xem", cham: "Chăm khách", quan_tri: "Quản trị" };
+    const { data: gs } = await supabase().from("account_grants").select("user_id, level, zalo_accounts(name)").eq("org_id", org);
+    const map: Record<string, string[]> = {};
+    for (const g of (gs ?? []) as unknown as { user_id: string; level: string; zalo_accounts: { name: string } | null }[]) {
+      (map[g.user_id] ??= []).push(`${g.zalo_accounts?.name ?? "nick"} · ${LV[g.level] ?? g.level}`);
+    }
+    setNicksOf(map);
     if (isManager) {
       const { data: inv } = await supabase().from("invites").select("*").eq("org_id", org).order("created_at", { ascending: false });
       setInvites((inv ?? []) as Invite[]);
@@ -80,6 +94,7 @@ function Members() {
                 <th>Tên</th>
                 <th>Email</th>
                 <th>Vai trò</th>
+                <th>Nick được giao</th>
                 <th>Vào từ</th>
                 <th />
               </tr>
@@ -87,7 +102,9 @@ function Members() {
             <tbody>
               {list.map((m) => (
                 <tr key={m.user_id}>
-                  <td>{m.display_name || "—"}</td>
+                  <td>
+                    {m.display_name || "—"} {m.locked && <span className="badge off">Đang khoá</span>}
+                  </td>
                   <td>{m.email}</td>
                   <td>
                     {canEdit(m) && member.role === "owner" ? (
@@ -102,6 +119,9 @@ function Members() {
                       ROLE_LABEL[m.role]
                     )}
                   </td>
+                  <td className="small">
+                    {m.role !== "sales" ? <span className="muted">Mọi nick công ty</span> : nicksOf[m.user_id]?.join(", ") || <span className="muted">—</span>}
+                  </td>
                   <td className="muted">{new Date(m.joined_at).toLocaleDateString("vi-VN")}</td>
                   <td>
                     {member.role === "owner" && m.user_id !== userId && (
@@ -114,6 +134,21 @@ function Members() {
                         }
                       >
                         Chuyển quyền chủ
+                      </button>
+                    )}{" "}
+                    {canEdit(m) && m.locked !== undefined && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() =>
+                          (m.locked || confirm(`Tạm khoá ${m.display_name || m.email}? Họ không đăng nhập được app và trang này cho tới khi mở khoá; nick được giao vẫn giữ nguyên.`)) &&
+                          act(
+                            supabase().from("members").update({ locked: !m.locked }).eq("org_id", org).eq("user_id", m.user_id),
+                            m.locked ? "Đã mở khoá. App trên máy nhận trong khoảng một phút." : "Đã khoá. App trên máy chặn trong khoảng một phút.",
+                          )
+                        }
+                      >
+                        {m.locked ? "Mở khoá" : "Khoá"}
                       </button>
                     )}{" "}
                     {canEdit(m) && (
@@ -183,7 +218,7 @@ function Members() {
                       <td>
                         {i.uses}/{i.max_uses}
                       </td>
-                      <td className="muted">{timeAgo(i.expires_at).replace("trước", "nữa").replace("vừa xong", "sắp hết")}</td>
+                      <td className="muted">{timeLeft(i.expires_at)}</td>
                       <td>
                         <button type="button" className="link" onClick={() => setShown({ code: i.code, text: connectCode(i.code, member.orgs?.name ?? "") })}>
                           Xem mã
@@ -201,8 +236,7 @@ function Members() {
         </div>
       )}
       <Permissions />
-      {msg && <div className="notice ok">{msg}</div>}
-      {error && <div className="notice bad">{error}</div>}
+      {toast.view}
     </div>
   );
 }
@@ -211,8 +245,9 @@ const PERMS: [string, boolean, boolean, boolean][] = [
   ["Xem thành viên và máy đang chạy app", true, true, true],
   ["Nối app trên máy mình vào công ty", true, true, true],
   ["Mời nhân viên kinh doanh (tạo mã kết nối)", true, true, false],
-  ["Gỡ nhân viên kinh doanh, thu hồi mã mời", true, true, false],
-  ["Mời quản lý, đổi vai Quản lý ↔ Nhân viên, gỡ quản lý", true, false, false],
+  ["Gỡ, khoá / mở khoá nhân viên kinh doanh, thu hồi mã mời", true, true, false],
+  ["Giao nick Zalo, chỉnh mức và ô quyền (trang Nick Zalo)", true, true, false],
+  ["Mời quản lý, đổi vai Quản lý ↔ Nhân viên, gỡ hoặc khoá quản lý", true, false, false],
   ["Chuyển quyền chủ công ty", true, false, false],
 ];
 

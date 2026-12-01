@@ -497,7 +497,8 @@ export class Replier {
   }
 
   /** Chủ duyệt nháp: gửi (có thể đã sửa chữ). */
-  async sendDraft(draftId: number, text?: string): Promise<void> {
+  /** actor: tên nhân viên duyệt (đăng nhập bằng email công ty); "" = chủ máy. */
+  async sendDraft(draftId: number, text?: string, actor = ""): Promise<void> {
     const d = this.store.draft(draftId);
     if (!d || d.status !== "pending") throw new Error("Nháp không còn chờ duyệt");
     const acc = this.account(d.accountId);
@@ -512,7 +513,9 @@ export class Replier {
       const mentionAll = Boolean(d.sendOpts?.mentionAll) && type === "group";
       const ids = await acc.sendText(d.threadId, type, body, { proactive: d.origin === "care", urgency: d.sendOpts?.urgency ?? 0, mentionAll });
       acc.inbox.recordOutbound(d.threadId, type, mentionAll ? `@All ${body}` : body, "ai", ids[0] ?? null, this.now());
+      if (actor && ids[0]) acc.inbox.setActor(ids[0], actor);
       this.store.decide(draftId, "sent", "", body);
+      if (actor) this.store.setDecidedBy(draftId, actor);
       this.onDraftSent?.({ ...d, text: body, status: "sent" });
     } catch (err) {
       this.store.decide(draftId, "failed", (err as Error).message);

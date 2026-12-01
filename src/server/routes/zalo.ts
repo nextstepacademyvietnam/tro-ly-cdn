@@ -1,3 +1,4 @@
+import { PERMS, hasPerm } from "../../org/access.js";
 import fs from "node:fs";
 import path from "node:path";
 import { parseStoredAttachment } from "../../channels/zalo/media.js";
@@ -59,15 +60,23 @@ export function registerAccountRoutes(
     return w;
   };
 
-  app.get("/api/accounts", async () => ({
-    accounts: await Promise.all(accounts.list().map(async (a) => {
+  app.get("/api/accounts", async (req) => ({
+    // Quản lý đã khoá người này: giao diện báo rõ thay vì "chưa được giao nick".
+    locked: Boolean(req.access?.locked),
+    // Nhân viên đăng nhập bằng email công ty: chỉ thấy nick được giao, kèm mức quyền.
+    accounts: await Promise.all(accounts.list().filter((a) => !req.access || req.access.owner || req.access.levels.has(a.id)).map(async (a) => {
       const s = accounts.get(a.id);
+      const level = !req.access || req.access.owner ? "quan_tri" : (req.access.levels.get(a.id) ?? "xem");
       const st = s.channel.getStatus();
       const counts = s.inbox.counts();
       const draftThreads = new Set(assistant.pendingCounts(a.id).keys());
       const waiting = waitingFor(s, a.id, await s.channel.labels(), Date.now());
       return {
         id: a.id,
+        // Mức quyền của người đang xem trên nick này (chủ máy: quan_tri).
+        level,
+        // Ô quyền (giống Pancake): giao diện ẩn nút người này không dùng được.
+        perms: PERMS.filter((p) => !req.access || hasPerm(req.access, a.id, p)),
         name: a.name,
         offTag: a.off_tag,
         state: st.state,
@@ -266,7 +275,7 @@ export function registerAccountRoutes(
     if (text.length > 6000) return reply.code(400).send({ error: "Tin nhắn quá dài" });
     if (!s.inbox.conversation(req.params.id)) return reply.code(404).send({ error: "Không có hội thoại này" });
     try {
-      await s.sendFromOwner(req.params.id, text);
+      await s.sendFromOwner(req.params.id, text, req.user?.org ? req.user.org.name : "");
     } catch (err) {
       throw fail(err);
     }

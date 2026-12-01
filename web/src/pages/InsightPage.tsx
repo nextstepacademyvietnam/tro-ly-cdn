@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Download, FileSpreadsheet, FileText, Lightbulb, MessageSquareQuote, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
-import { api, getCurrentAccount } from "../api";
+import { can, api, getCurrentAccount } from "../api";
 import { fullDate } from "../ui";
 import { InsightDashboard } from "./InsightDashboard";
 
@@ -188,10 +188,12 @@ export function InsightPage({ onOpenThread, onNeedEngine }: { onOpenThread: (thr
             </option>
           ))}
         </select>
-        <button type="button" className="primary push" onClick={() => setExportOpen(true)} disabled={!data?.topics.length}>
-          <Download aria-hidden />
-          Xuất báo cáo
-        </button>
+        {can("xuat_du_lieu") && (
+          <button type="button" className="primary push" onClick={() => setExportOpen(true)} disabled={!data?.topics.length}>
+            <Download aria-hidden />
+            Xuất báo cáo
+          </button>
+        )}
       </div>
 
       {error && <div className="notice bad small">{error}</div>}

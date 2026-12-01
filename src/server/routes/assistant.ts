@@ -21,7 +21,7 @@ export function registerAssistantRoutes(app: FastifyInstance, accounts: AccountM
   app.post<{ Params: { id: string }; Body: { text?: string } }>("/api/drafts/:id/send", async (req) => {
     ownDraft(req.accountId, Number(req.params.id));
     try {
-      await replier.sendDraft(Number(req.params.id), req.body?.text);
+      await replier.sendDraft(Number(req.params.id), req.body?.text, req.user?.org?.name ?? "");
     } catch (err) {
       throw fail(err);
     }

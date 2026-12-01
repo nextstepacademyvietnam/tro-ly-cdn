@@ -25,7 +25,7 @@ import {
   Lightbulb,
   UsersRound,
 } from "lucide-react";
-import { type Account, type Notice, api, prefs, setCurrentAccount } from "./api";
+import { type Account, LEVEL_LABEL, type Notice, api, can, prefs, setCurrentAccount, setCurrentPerms } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
 import { type InboxMode, InboxPage } from "./pages/InboxPage";
 import { GroupsPage } from "./pages/GroupsPage";
@@ -43,7 +43,13 @@ import { InsightPage } from "./pages/InsightPage";
 import "./mkt.css";
 import "./care.css";
 
-type Status = { hasAdmin: boolean; user: { username: string } | null; version?: string; features?: { mkt?: boolean } };
+type Status = {
+  hasAdmin: boolean;
+  /** kind "org": nhân viên đăng nhập bằng email công ty; owner = chủ máy (toàn quyền). */
+  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean } | null;
+  version?: string;
+  features?: { mkt?: boolean };
+};
 export type Page = "homnay" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
@@ -130,9 +136,11 @@ export function App() {
   }, []);
   useTheme(theme);
 
+  const [locked, setLocked] = useState(false);
   const loadAccounts = useCallback(async () => {
-    const r = await api<{ accounts: Account[] }>("/api/accounts");
+    const r = await api<{ accounts: Account[]; locked?: boolean }>("/api/accounts");
     setAccounts(r.accounts);
+    setLocked(Boolean(r.locked));
     setAccountId((cur) => {
       const saved = cur ?? Number(prefs.get("account"));
       const id = r.accounts.some((a) => a.id === saved) ? saved : (r.accounts[0]?.id ?? null);
@@ -140,8 +148,9 @@ export function App() {
       return id;
     });
   }, []);
-  // Số kết nối MKT đang lỗi, hiện cạnh mục Kết nối.
-  const mktOn = !!status?.features?.mkt;
+  // Số kết nối MKT đang lỗi, hiện cạnh mục Kết nối. Nhân viên (không phải chủ máy) không thấy MKT.
+  const isOwner = status?.user?.owner !== false;
+  const mktOn = !!status?.features?.mkt && isOwner;
   useEffect(() => {
     if (!status?.user || !mktOn) return;
     const load = () =>
@@ -203,6 +212,12 @@ export function App() {
   if (!status.user) return <AuthScreen firstRun={!status.hasAdmin} onDone={refresh} />;
 
   const current = accounts.find((a) => a.id === accountId);
+  // Mức quyền trên nick đang chọn: trang quản trị nick (Lịch gửi, Nhóm, Tính cách, Cài đặt) chỉ hiện khi đủ quyền.
+  // Ô quyền (kiểu Pancake) trên nick đang chọn: Lịch gửi & Nhóm cần ô lich_gui, Tính cách cần tinh_cach, Insight cần so_lieu.
+  setCurrentPerms(isOwner ? null : current?.perms);
+  const pagePerm: Partial<Record<Page, Parameters<typeof can>[0]>> = { schedules: "lich_gui", groups: "lich_gui", profiles: "tinh_cach", insight: "so_lieu" };
+  const allowed = (p: Page) => isOwner || !pagePerm[p] || can(pagePerm[p]!);
+  if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
     <button type="button" className="nav-item" aria-current={page === p ? "page" : undefined} onClick={() => go(p)}>
@@ -258,32 +273,39 @@ export function App() {
                     <span className={`dot ${stateOf(a)}`} />
                     <span className="menu-text">
                       <span>{a.name}</span>
-                      <span className="menu-sub">{stateText(a)}</span>
+                      <span className="menu-sub">
+                        {stateText(a)}
+                        {!isOwner && a.level ? ` · ${LEVEL_LABEL[a.level]}` : ""}
+                      </span>
                     </span>
                     {a.id === accountId && <Check className="check" aria-label="Đang chọn" />}
                   </button>
                 ))}
-                <div className="menu-sep" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    close();
-                    addAccount().catch(() => undefined);
-                  }}
-                >
-                  <Plus aria-hidden />
-                  <span className="menu-text">Thêm tài khoản Zalo</span>
-                </button>
+                {isOwner && (
+                  <>
+                    <div className="menu-sep" />
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        close();
+                        addAccount().catch(() => undefined);
+                      }}
+                    >
+                      <Plus aria-hidden />
+                      <span className="menu-text">Thêm tài khoản Zalo</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
           </Popover>
           {nav("homnay", House, current?.needsAction)}
           {nav("hop", MessagesSquare, current?.unreadConversations)}
-          {nav("schedules", CalendarClock, current?.activeSchedules)}
-          {nav("groups", UsersRound, current?.trackedGroups)}
-          {nav("insight", Lightbulb)}
-          {nav("profiles", Sparkles)}
+          {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
+          {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
+          {allowed("insight") && nav("insight", Lightbulb)}
+          {allowed("profiles") && nav("profiles", Sparkles)}
           {mktOn && (
             <>
               <div className="nav-section">MKT</div>
@@ -292,12 +314,15 @@ export function App() {
               {nav("mkt-ketnoi", Plug, mktErrors ? `${mktErrors} lỗi` : undefined)}
             </>
           )}
-          <div className="nav-bottom">{nav("settings", Settings, current && current.state !== "connected" ? "Chưa nối" : undefined)}</div>
+          {isOwner && <div className="nav-bottom">{nav("settings", Settings, current && current.state !== "connected" ? "Chưa nối" : undefined)}</div>}
         </nav>
         <div className="sidebar-foot">
           <div className="user-row">
             <UserRound className="icon" aria-hidden />
-            <span className="user-name">{status.user.username}</span>
+            <span className="user-name" title={status.user.kind === "org" ? `${status.user.email} · ${status.user.orgName}` : undefined}>
+              {status.user.kind === "org" ? status.user.name : status.user.username}
+            </span>
+            {status.user.kind === "org" && <span className="ws-badge">{status.user.orgName}</span>}
             <button
               type="button"
               className="icon-only"
@@ -346,6 +371,20 @@ export function App() {
         {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} version={update.status?.current ?? status.version ?? ""} page={TITLES[page]} />}
         {updateOpen && update.status && (
           <UpdateDialog status={update.status} restarting={update.restarting} onClose={() => setUpdateOpen(false)} onStatus={update.setStatus} />
+        )}
+        {!isOwner && accounts.length === 0 && (
+          <main className="main-body">
+            <div className="page">
+              <div className="card stack">
+                <strong>{locked ? "Tài khoản của bạn đang bị tạm khoá" : "Bạn chưa được giao nick Zalo nào trên máy này"}</strong>
+                <p className="muted">
+                  {locked
+                    ? "Chủ công ty hoặc quản lý đã tạm khoá tài khoản của bạn. Nick được giao vẫn giữ nguyên; khi được mở khoá, tải lại trang này (trong khoảng một phút)."
+                    : "Nhờ chủ công ty hoặc quản lý mở trang quản lý, mục Nick Zalo, giao cho bạn nick cần dùng. Giao xong, tải lại trang này (trong khoảng một phút)."}
+                </p>
+              </div>
+            </div>
+          </main>
         )}
         {(accountId || isMkt) && (
           <main key={`${page}-${isMkt ? "mkt" : accountId}-${page === "hop" ? openThread : ""}`} className="main-body">

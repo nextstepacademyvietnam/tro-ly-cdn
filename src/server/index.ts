@@ -53,6 +53,7 @@ const app = await buildApp({
   feedbackUrl: FEEDBACK_URL,
   secureCookies: process.env.SECURE_COOKIES === "1",
   mkt: MKT_ENABLED,
+  port: PORT,
 });
 log = (msg, extra) => app.log.info(extra ?? {}, msg);
 

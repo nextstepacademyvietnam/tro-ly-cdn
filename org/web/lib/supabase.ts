@@ -43,3 +43,13 @@ export const timeAgo = (iso: string) => {
   if (h < 24) return `${h} giờ trước`;
   return `${Math.round(h / 24)} ngày trước`;
 };
+
+/** Còn bao lâu tới một mốc trong tương lai (VD hạn mã mời). */
+export const timeLeft = (iso: string) => {
+  const m = Math.round((Date.parse(iso) - Date.now()) / 60_000);
+  if (m <= 0) return "đã hết";
+  if (m < 60) return `còn ${m} phút`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `còn ${h} giờ`;
+  return `còn ${Math.round(h / 24)} ngày`;
+};
