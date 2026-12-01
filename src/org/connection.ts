@@ -167,6 +167,16 @@ export class OrgConnection {
 
   /** Client đã đăng nhập (làm mới phiên bằng refresh token nếu cần). Đồng bộ các đợt sau dùng chung. */
   async client(): Promise<{ client: SupabaseClient; s: Saved }> {
+    // Hai lượt đồng bộ chạy cùng lúc (VD nhịp 5 phút + địa chỉ mở từ xa vừa đổi) không được dùng chung một refresh token:
+    // Supabase chỉ cho dùng mỗi token một lần, lần thứ hai báo "Already Used" và phiên của máy hỏng hẳn.
+    if (this.clientInflight) return this.clientInflight;
+    this.clientInflight = this.clientOnce().finally(() => (this.clientInflight = null));
+    return this.clientInflight;
+  }
+
+  private clientInflight: Promise<{ client: SupabaseClient; s: Saved }> | null = null;
+
+  private async clientOnce(): Promise<{ client: SupabaseClient; s: Saved }> {
     const s = this.saved();
     if (!s) throw new Error("Chưa nối doanh nghiệp");
     const c = this.live ?? this.make(s.url, s.anonKey);
