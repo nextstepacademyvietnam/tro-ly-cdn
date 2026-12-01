@@ -60,6 +60,8 @@ interface Message {
   text: string | null;
   kind: string;
   created_at: number;
+  /** Nhân viên gửi tin (đăng nhập bằng email công ty); "" = chủ máy. */
+  actor?: string;
   /** Ảnh / file khách gửi đã tải về máy. */
   attachment?: { kind: "image" | "file"; name: string; size: number; hasFile: boolean; hasText: boolean; error: string };
 }
@@ -176,7 +178,9 @@ export function InboxPage({
   const [infoOpen, setInfoOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const offTag = account?.offTag || "Không bot";
-  const canSend = account?.state === "connected";
+  // Chỉ được xem nick này (nhân viên công ty): không nhắn, không duyệt nháp, không gắn nhãn.
+  const readOnly = account?.level === "xem";
+  const canSend = account?.state === "connected" && !readOnly;
 
   const load = useCallback(() => {
     api<{ conversations: Conversation[]; labelsAvailable: boolean }>("/api/zalo/conversations")
@@ -737,7 +741,7 @@ function Thread({
               {conversation.thread_type === "group" && m.direction === "in" && m.sender_name && <div className="msg-sender">{m.sender_name}</div>}
               {m.attachment ? <AttachmentView id={m.id} a={m.attachment} /> : (m.text ?? <em title={m.kind}>{kindText(m.kind)}</em>)}
               <div className="msg-meta">
-                {m.kind === "scheduled" ? "Lịch hẹn · " : m.source === "ai" ? "Trợ lý · " : m.source === "owner" ? "Bạn · " : ""}
+                {m.kind === "scheduled" ? "Lịch hẹn · " : m.source === "ai" ? "Trợ lý · " : m.source === "owner" ? `${m.actor || "Bạn"} · ` : m.actor ? `Trợ lý, ${m.actor} duyệt · ` : ""}
                 {shortTime(m.created_at)}
               </div>
             </div>
@@ -776,7 +780,7 @@ function Thread({
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={canSend ? "Nhắn với tư cách chủ tài khoản…" : "Zalo chưa kết nối"}
+            placeholder={canSend ? "Nhắn với tư cách chủ tài khoản…" : "Không nhắn được: Zalo chưa kết nối, hoặc bạn chỉ được xem nick này"}
             disabled={!canSend}
             aria-label="Tin nhắn"
           />

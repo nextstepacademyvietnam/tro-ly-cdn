@@ -82,11 +82,13 @@ export class ZaloService {
   }
 
   /** Chủ tài khoản gửi tin từ trang quản trị. */
-  async sendFromOwner(threadId: string, text: string): Promise<void> {
+  /** actor: tên nhân viên gửi (đăng nhập bằng email công ty); "" = chủ máy. */
+  async sendFromOwner(threadId: string, text: string, actor = ""): Promise<void> {
     const conv = this.inbox.conversation(threadId);
     const type: ThreadType = conv?.thread_type ?? "user";
     const ids = await this.channel.sendText(threadId, type, text);
     this.inbox.recordOutbound(threadId, type, text, "owner", ids[0] ?? null);
+    if (actor && ids[0]) this.inbox.setActor(ids[0], actor);
     this.onOwnerSent?.(threadId);
   }
 

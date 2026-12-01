@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { Building2, RefreshCw } from "lucide-react";
-import { api } from "../api";
+import { type Account, api } from "../api";
 import { timeAndDay } from "../ui";
 
 interface OrgStatus {
@@ -21,6 +21,51 @@ const ROLE: Record<string, string> = { owner: "Chủ công ty", manager: "Quản
  * Cài đặt → Doanh nghiệp: nối app trên máy này với công ty (bản doanh nghiệp). Không nối thì là bản cá nhân như cũ.
  * Bước 1 dán mã kết nối quản lý gửi + email; bước 2 nhập mã xác nhận gửi về email.
  */
+/**
+ * Nick nào trên máy này "thuộc công ty": bật thì chủ / quản lý công ty giao được cho nhân viên (xem, chăm khách, quản trị)
+ * và đọc được hội thoại của nick đó. Tắt thì nick chỉ mình bạn dùng.
+ */
+function SharedNicks() {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [shared, setShared] = useState<number[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<{ accounts: Account[] }>("/api/accounts").then((r) => setAccounts(r.accounts)).catch(() => undefined);
+    api<{ shared: number[] }>("/api/org/shared").then((r) => setShared(r.shared)).catch(() => undefined);
+  }, []);
+  const toggle = async (a: Account) => {
+    const on = !shared.includes(a.id);
+    if (on && !confirm(`Đưa nick "${a.name}" vào công ty? Chủ công ty và quản lý sẽ đọc được hội thoại của nick này và giao được cho nhân viên khác dùng.`)) return;
+    setError("");
+    try {
+      setShared((await api<{ shared: number[] }>(`/api/org/shared/${a.id}`, { method: "PUT", body: { on } })).shared);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  return (
+    <div className="org-nicks">
+      <strong className="small">Nick Zalo thuộc công ty</strong>
+      <p className="muted small">
+        Bật cho nick dùng việc công ty: chủ công ty, quản lý đọc được hội thoại và giao nick cho nhân viên (Chỉ xem, Chăm khách, Quản trị nick) trên
+        trang quản lý. Nick riêng thì để tắt: chỉ bạn dùng. Tin nhắn vẫn nằm trên máy này, người được giao mở qua trang app của máy.
+      </p>
+      <ul className="org-nick-list">
+        {accounts.map((a) => (
+          <li key={a.id}>
+            <span className="org-nick-name">{a.name}</span>
+            <span className="muted small">{shared.includes(a.id) ? "Thuộc công ty" : "Riêng của bạn"}</span>
+            <button type="button" role="switch" aria-checked={shared.includes(a.id)} aria-label={`Nick ${a.name} thuộc công ty`} className="switch" onClick={() => toggle(a)}>
+              <i />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <div className="notice bad small">{error}</div>}
+    </div>
+  );
+}
+
 export function OrgPage() {
   const [s, setS] = useState<OrgStatus | null>(null);
   const [code, setCode] = useState("");
@@ -58,8 +103,8 @@ export function OrgPage() {
           <div>
             <strong>Bản doanh nghiệp</strong>
             <p className="muted small alert-intro">
-              Dùng cho phòng kinh doanh: mỗi người chạy app trên máy mình với nick Zalo của mình. Nối vào công ty thì quản lý thấy máy này và các nick Zalo
-              đang chạy trên trang quản lý (kiến thức dùng chung, số liệu cả phòng, giao khách sẽ có ở bản sau). <b>Tin nhắn của khách vẫn chỉ nằm trên máy
+              Dùng cho phòng kinh doanh: mỗi người chạy app trên máy mình với nick Zalo của mình. Nối vào công ty thì quản lý thấy máy này, các nick Zalo
+              đang chạy, và giao được nick thuộc công ty cho nhân viên; nhân viên vào app trên máy này bằng email công ty, chỉ thấy nick được giao. <b>Tin nhắn của khách vẫn chỉ nằm trên máy
               này.</b> Dùng một mình thì không cần nối.
             </p>
           </div>
@@ -80,6 +125,7 @@ export function OrgPage() {
               <dd>{s.lastSync ? `lần cuối ${timeAndDay(s.lastSync)}` : "chưa đồng bộ lần nào"}</dd>
             </dl>
             {s.error && <div className="notice bad small">{s.error}</div>}
+            <SharedNicks />
             <div className="row">
               <button type="button" disabled={busy} onClick={run(() => api<OrgStatus>("/api/org/sync", { method: "POST" }))}>
                 <RefreshCw aria-hidden /> Đồng bộ ngay

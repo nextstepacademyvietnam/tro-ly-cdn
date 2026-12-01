@@ -131,6 +131,11 @@ export class Inbox {
     this.touchConversation(threadId, type, text, at, 0, name);
   }
 
+  /** Ghi tên người gửi (nhân viên) cho một tin app vừa gửi. */
+  setActor(zaloMsgId: string, actor: string) {
+    this.db.prepare("UPDATE messages SET actor = ? WHERE account_id = ? AND zalo_msg_id = ?").run(actor.slice(0, 120), this.accountId, zaloMsgId);
+  }
+
   conversations(limit = 500): ConversationRow[] {
     return this.db
       .prepare("SELECT * FROM conversations WHERE account_id = ? AND last_message_at > 0 ORDER BY last_message_at DESC LIMIT ?")

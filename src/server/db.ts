@@ -559,6 +559,20 @@ const MIGRATIONS: string[] = [
      data TEXT NOT NULL,
      created_at INTEGER NOT NULL
    );`,
+  // Doanh nghiệp đợt A: nhân viên đăng nhập app bằng email công ty (phiên riêng, giữ refresh token Supabase đã mã hoá để
+  // hỏi quyền), nick Zalo bật "thuộc công ty" mới chia quyền được, ghi ai gửi tin / duyệt nháp từ trang quản trị.
+  `CREATE TABLE org_sessions (
+     token_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL,
+     email TEXT NOT NULL,
+     name TEXT NOT NULL DEFAULT '',
+     refresh_enc TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     created_at INTEGER NOT NULL
+   );
+   ALTER TABLE accounts ADD COLUMN org_shared INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE messages ADD COLUMN actor TEXT NOT NULL DEFAULT '';
+   ALTER TABLE drafts ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

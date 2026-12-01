@@ -62,6 +62,8 @@ export interface OrgDeps {
   version: string;
   /** Các nick Zalo đang chạy trên máy (tên, trạng thái) để trang quản lý thấy. */
   nicks(): { name: string; state: string }[];
+  /** Nick bật "thuộc công ty": báo vào bảng zalo_accounts để chủ / quản lý giao quyền. */
+  sharedNicks?(): { localId: number; name: string; zaloUid: string; state: string }[];
   deviceName?: string;
   /** Tạo client Supabase (test thay bằng client giả). */
   client?: (url: string, anonKey: string) => SupabaseClient;
@@ -155,6 +157,12 @@ export class OrgConnection {
     this.pending = null;
   }
 
+  /** Thông tin công ty máy này đã nối (không có refresh token). null = chưa nối. */
+  info(): { url: string; anonKey: string; orgId: string; orgName: string; deviceId: string; userId: string } | null {
+    const s = this.saved();
+    return s ? { url: s.url, anonKey: s.anonKey, orgId: s.orgId, orgName: s.orgName, deviceId: s.deviceId, userId: s.userId } : null;
+  }
+
   /** Client đã đăng nhập (làm mới phiên bằng refresh token nếu cần). Đồng bộ các đợt sau dùng chung. */
   async client(): Promise<{ client: SupabaseClient; s: Saved }> {
     const s = this.saved();
@@ -184,6 +192,7 @@ export class OrgConnection {
         last_seen: new Date(this.now()).toISOString(),
       });
       if (error) throw new Error(error.message);
+      await this.syncNicks(client, s);
       const { data: me } = await client.from("members").select("role, display_name").eq("org_id", s.orgId).eq("user_id", s.userId).maybeSingle();
       if (!me) {
         this.error = "Tài khoản của bạn không còn trong công ty. Hỏi quản lý, hoặc ngắt kết nối.";
@@ -196,6 +205,31 @@ export class OrgConnection {
       this.error = (err as Error).message;
       this.d.log?.("Đồng bộ doanh nghiệp lỗi", { err: this.error });
     }
+  }
+
+  /** Ghi các nick "thuộc công ty" của máy lên Supabase; nick đã tắt thì xoá (quyền giao trên nick đó mất theo). */
+  private async syncNicks(client: SupabaseClient, s: Saved) {
+    if (!this.d.sharedNicks) return;
+    const list = this.d.sharedNicks();
+    if (list.length) {
+      const { error } = await client.from("zalo_accounts").upsert(
+        list.map((n) => ({
+          org_id: s.orgId,
+          device_id: s.deviceId,
+          local_id: n.localId,
+          name: n.name,
+          zalo_uid: n.zaloUid,
+          state: n.state,
+          updated_at: new Date(this.now()).toISOString(),
+        })),
+        { onConflict: "device_id,local_id" },
+      );
+      if (error) throw new Error(error.message);
+    }
+    let del = client.from("zalo_accounts").delete().eq("device_id", s.deviceId);
+    if (list.length) del = del.not("local_id", "in", `(${list.map((n) => n.localId).join(",")})`);
+    const { error: derr } = await del;
+    if (derr) throw new Error(derr.message);
   }
 
   /** Ngắt kết nối: gỡ máy khỏi danh sách (nếu được), xoá phiên trên máy. Dữ liệu trên máy giữ nguyên. */

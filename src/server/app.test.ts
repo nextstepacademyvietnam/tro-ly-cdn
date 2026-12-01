@@ -24,7 +24,7 @@ describe("tài khoản quản trị", () => {
     const setup = await app.inject({ method: "POST", url: "/api/setup", payload: { username: "chu", password: "matkhau123" } });
     expect(setup.statusCode).toBe(200);
     const status = await app.inject({ url: "/api/status", headers: { cookie: cookieOf(setup) } });
-    expect(status.json().user).toEqual({ username: "chu" });
+    expect(status.json().user).toMatchObject({ username: "chu", kind: "local", owner: true });
 
     const again = await app.inject({ method: "POST", url: "/api/setup", payload: { username: "ke-la", password: "matkhau123" } });
     expect(again.statusCode).toBe(409);

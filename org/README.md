@@ -36,7 +36,12 @@ Luật nằm ở Postgres (RLS + quyền theo cột, `supabase/migrations/0001_n
 mã mời chỉ tạo qua hàm `create_invite`, không ai sửa được dòng của chủ công ty, sửa thành viên chỉ đổi được vai, gỡ ai thì máy
 của người đó biến khỏi danh sách. Người chưa đăng nhập không đọc được bảng nào.
 
-Các đợt tiếp: 2 kiến thức dùng chung · 3 bảng số liệu cả phòng · 4 giao / chuyển khách · 5 cài đặt dùng chung.
+## Đợt A — phân quyền theo nick Zalo (01/12/2026)
+- Supabase: `0003_nick_quyen.sql`. Bảng `zalo_accounts` (máy báo các nick bật **Thuộc công ty**), `account_grants` (người, nick, mức `xem` / `cham` / `quan_tri`), hàm `my_grants(máy)`. Chủ máy, chủ công ty, quản lý luôn quản trị mọi nick công ty. Gỡ thành viên hoặc máy ngắt kết nối thì quyền mất theo.
+- App: **Cài đặt → Doanh nghiệp → Nick Zalo thuộc công ty** (chủ máy bật cho từng nick). Màn đăng nhập có thêm **Đăng nhập bằng email công ty** khi máy đã nối công ty: nhân viên nhận mã 6 số, chỉ thấy nick được giao; mức Chỉ xem không nhắn, không duyệt nháp; Lịch gửi, Nhóm, Tính cách cần Quản trị nick; Cài đặt máy (mô hình AI, cập nhật, MKT, doanh nghiệp) chỉ chủ máy. App hỏi quyền bằng phiên của chính người đó, nhớ 60 giây. Hộp thư ghi tên nhân viên gửi tin / duyệt nháp.
+- Phải dán `0003_nick_quyen.sql` vào SQL Editor trước khi bật nick thuộc công ty (không có bảng thì app báo lỗi đồng bộ).
+
+Các đợt tiếp: B trang quản lý giao nick · C mở nick từ xa qua Cloudflare Tunnel · 2 kiến thức dùng chung · 3 bảng số liệu cả phòng · 4 giao / chuyển khách · 5 cài đặt dùng chung.
 
 ## Cài đặt (làm một lần)
 

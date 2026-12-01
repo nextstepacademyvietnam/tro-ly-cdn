@@ -25,7 +25,7 @@ import {
   Lightbulb,
   UsersRound,
 } from "lucide-react";
-import { type Account, type Notice, api, prefs, setCurrentAccount } from "./api";
+import { type Account, LEVEL_LABEL, type Notice, api, prefs, setCurrentAccount } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
 import { type InboxMode, InboxPage } from "./pages/InboxPage";
 import { GroupsPage } from "./pages/GroupsPage";
@@ -43,7 +43,13 @@ import { InsightPage } from "./pages/InsightPage";
 import "./mkt.css";
 import "./care.css";
 
-type Status = { hasAdmin: boolean; user: { username: string } | null; version?: string; features?: { mkt?: boolean } };
+type Status = {
+  hasAdmin: boolean;
+  /** kind "org": nhân viên đăng nhập bằng email công ty; owner = chủ máy (toàn quyền). */
+  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean } | null;
+  version?: string;
+  features?: { mkt?: boolean };
+};
 export type Page = "homnay" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
@@ -140,8 +146,9 @@ export function App() {
       return id;
     });
   }, []);
-  // Số kết nối MKT đang lỗi, hiện cạnh mục Kết nối.
-  const mktOn = !!status?.features?.mkt;
+  // Số kết nối MKT đang lỗi, hiện cạnh mục Kết nối. Nhân viên (không phải chủ máy) không thấy MKT.
+  const isOwner = status?.user?.owner !== false;
+  const mktOn = !!status?.features?.mkt && isOwner;
   useEffect(() => {
     if (!status?.user || !mktOn) return;
     const load = () =>
@@ -203,6 +210,11 @@ export function App() {
   if (!status.user) return <AuthScreen firstRun={!status.hasAdmin} onDone={refresh} />;
 
   const current = accounts.find((a) => a.id === accountId);
+  // Mức quyền trên nick đang chọn: trang quản trị nick (Lịch gửi, Nhóm, Tính cách, Cài đặt) chỉ hiện khi đủ quyền.
+  const level = current?.level ?? "quan_tri";
+  const canAdmin = level === "quan_tri";
+  const ADMIN_PAGES: Page[] = ["schedules", "groups", "profiles"];
+  if (!isOwner && ((ADMIN_PAGES.includes(page) && !canAdmin) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
     <button type="button" className="nav-item" aria-current={page === p ? "page" : undefined} onClick={() => go(p)}>
@@ -258,32 +270,39 @@ export function App() {
                     <span className={`dot ${stateOf(a)}`} />
                     <span className="menu-text">
                       <span>{a.name}</span>
-                      <span className="menu-sub">{stateText(a)}</span>
+                      <span className="menu-sub">
+                        {stateText(a)}
+                        {!isOwner && a.level ? ` · ${LEVEL_LABEL[a.level]}` : ""}
+                      </span>
                     </span>
                     {a.id === accountId && <Check className="check" aria-label="Đang chọn" />}
                   </button>
                 ))}
-                <div className="menu-sep" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    close();
-                    addAccount().catch(() => undefined);
-                  }}
-                >
-                  <Plus aria-hidden />
-                  <span className="menu-text">Thêm tài khoản Zalo</span>
-                </button>
+                {isOwner && (
+                  <>
+                    <div className="menu-sep" />
+                    <button
+                      type="button"
+                      className="menu-item"
+                      onClick={() => {
+                        close();
+                        addAccount().catch(() => undefined);
+                      }}
+                    >
+                      <Plus aria-hidden />
+                      <span className="menu-text">Thêm tài khoản Zalo</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
           </Popover>
           {nav("homnay", House, current?.needsAction)}
           {nav("hop", MessagesSquare, current?.unreadConversations)}
-          {nav("schedules", CalendarClock, current?.activeSchedules)}
-          {nav("groups", UsersRound, current?.trackedGroups)}
+          {(isOwner || canAdmin) && nav("schedules", CalendarClock, current?.activeSchedules)}
+          {(isOwner || canAdmin) && nav("groups", UsersRound, current?.trackedGroups)}
           {nav("insight", Lightbulb)}
-          {nav("profiles", Sparkles)}
+          {(isOwner || canAdmin) && nav("profiles", Sparkles)}
           {mktOn && (
             <>
               <div className="nav-section">MKT</div>
@@ -292,12 +311,15 @@ export function App() {
               {nav("mkt-ketnoi", Plug, mktErrors ? `${mktErrors} lỗi` : undefined)}
             </>
           )}
-          <div className="nav-bottom">{nav("settings", Settings, current && current.state !== "connected" ? "Chưa nối" : undefined)}</div>
+          {isOwner && <div className="nav-bottom">{nav("settings", Settings, current && current.state !== "connected" ? "Chưa nối" : undefined)}</div>}
         </nav>
         <div className="sidebar-foot">
           <div className="user-row">
             <UserRound className="icon" aria-hidden />
-            <span className="user-name">{status.user.username}</span>
+            <span className="user-name" title={status.user.kind === "org" ? `${status.user.email} · ${status.user.orgName}` : undefined}>
+              {status.user.kind === "org" ? status.user.name : status.user.username}
+            </span>
+            {status.user.kind === "org" && <span className="ws-badge">{status.user.orgName}</span>}
             <button
               type="button"
               className="icon-only"
@@ -346,6 +368,19 @@ export function App() {
         {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} version={update.status?.current ?? status.version ?? ""} page={TITLES[page]} />}
         {updateOpen && update.status && (
           <UpdateDialog status={update.status} restarting={update.restarting} onClose={() => setUpdateOpen(false)} onStatus={update.setStatus} />
+        )}
+        {!isOwner && accounts.length === 0 && (
+          <main className="main-body">
+            <div className="page">
+              <div className="card stack">
+                <strong>Bạn chưa được giao nick Zalo nào trên máy này</strong>
+                <p className="muted">
+                  Nhờ chủ công ty hoặc quản lý mở trang quản lý, mục Nick Zalo, giao cho bạn nick cần dùng. Giao xong, tải lại trang này
+                  (trong khoảng một phút).
+                </p>
+              </div>
+            </div>
+          </main>
         )}
         {(accountId || isMkt) && (
           <main key={`${page}-${isMkt ? "mkt" : accountId}-${page === "hop" ? openThread : ""}`} className="main-body">

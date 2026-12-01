@@ -161,6 +161,11 @@ export class AssistantStore {
       .run(status, error.slice(0, 500), t, t, t, now, id);
   }
 
+  /** Ghi ai duyệt / bỏ nháp (nhân viên đăng nhập bằng email công ty). */
+  setDecidedBy(id: number, who: string) {
+    this.db.prepare("UPDATE drafts SET decided_by = ? WHERE id = ?").run(who.slice(0, 120), id);
+  }
+
   /** Nháp đã quyết từ mốc `since`: gửi nguyên văn, chủ sửa rồi gửi, bỏ. */
   draftStats(accountId: number, since: number): { sentAsIs: number; edited: number; discarded: number } {
     const r = this.db

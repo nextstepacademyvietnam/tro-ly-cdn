@@ -125,8 +125,13 @@ export interface CheckResult {
   hint?: string;
 }
 
+/** Mức quyền trên một nick khi nhân viên đăng nhập bằng email công ty (chủ máy: quan_tri). */
+export type Level = "xem" | "cham" | "quan_tri";
+export const LEVEL_LABEL: Record<Level, string> = { xem: "Chỉ xem", cham: "Chăm khách", quan_tri: "Quản trị nick" };
+
 export interface Account {
   id: number;
+  level?: Level;
   name: string;
   offTag: string;
   state: string;

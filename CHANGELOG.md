@@ -9,6 +9,9 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- **Bản doanh nghiệp: phân quyền theo nick Zalo.** Máy đã nối công ty: ở **Cài đặt → Doanh nghiệp** bật **Thuộc công ty** cho nick dùng việc công ty. Nhân viên vào app trên máy đó bằng **email công ty** (nhận mã 6 số), chỉ thấy nick được giao, theo mức: **Chỉ xem**, **Chăm khách** (trả lời, duyệt nháp, gắn nhãn, CRM) hoặc **Quản trị nick** (tính cách, lịch gửi, nhóm). Cài đặt của máy chỉ chủ máy đổi được. Hộp thư ghi tên nhân viên đã gửi tin, duyệt nháp.
+
 ## [0.4.0] - 2026-11-30
 
 ### Mới

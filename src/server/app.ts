@@ -24,6 +24,8 @@ import { AdminCommands, AdminStore } from "../admin/commands.js";
 import { Reports } from "../admin/reports.js";
 import { registerAdminRoutes } from "./routes/admin.js";
 import { OrgConnection } from "../org/connection.js";
+import { OrgLogin, type OrgIdentity } from "../org/login.js";
+import { type Access, FULL_ACCESS, decideAccess, needFor } from "../org/access.js";
 import { registerOrgRoutes } from "./routes/org.js";
 import { CrmService, hashPhone, phonesIn } from "../crm/service.js";
 import { ZaloMatcher } from "../crm/zaloMatch.js";
@@ -84,11 +86,16 @@ export interface AppDeps {
   mktFetch?: typeof fetch;
   /** Bật mục MKT (chỉ máy NSG). Tắt thì không có route /api/mkt/* và không chạy lịch lấy số. */
   mkt?: boolean;
+  /** Tạo client Supabase cho bản doanh nghiệp (test thay bằng client giả). */
+  orgClient?: (url: string, anonKey: string) => import("@supabase/supabase-js").SupabaseClient;
 }
 
 declare module "fastify" {
   interface FastifyRequest {
-    user: { id: number; username: string } | null;
+    /** org: đăng nhập bằng email công ty (nhân viên); không có = mật khẩu máy (chủ máy, toàn quyền). */
+    user: { id: number; username: string; org?: OrgIdentity } | null;
+    /** Quyền của người đang dùng trên các nick (đặt ở preHandler). */
+    access: Access | null;
   }
 }
 
@@ -107,6 +114,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   await app.register(fastifyCookie);
   app.decorateRequest("user", null);
+  app.decorateRequest("access", null);
+  // Đăng nhập bằng email công ty (gắn sau khi tạo kết nối doanh nghiệp ở cuối hàm).
+  let orgLogin: OrgLogin | null = null;
 
   const setSession = (reply: import("fastify").FastifyReply, token: string) =>
     reply.setCookie(COOKIE, token, {
@@ -119,9 +129,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const PUBLIC = new Set(["/api/status", "/api/setup", "/api/login"]);
   app.addHook("onRequest", async (req, reply) => {
-    req.user = auth.userForToken(req.cookies[COOKIE]);
+    const local = auth.userForToken(req.cookies[COOKIE]);
+    const viaOrg = local ? null : orgLogin?.identity(req.cookies[COOKIE]);
+    req.user = local ?? (viaOrg ? { id: 0, username: viaOrg.email, org: viaOrg } : null);
     const url = req.url.split("?")[0];
-    if (url.startsWith("/api/") && !PUBLIC.has(url) && !(deps.mkt && url.startsWith(MKT_PUBLIC_PREFIX)) && !req.user) {
+    if (url.startsWith("/api/") && !PUBLIC.has(url) && !url.startsWith("/api/auth/") && !(deps.mkt && url.startsWith(MKT_PUBLIC_PREFIX)) && !req.user) {
       return reply.code(401).send({ error: "Cần đăng nhập" });
     }
   });
@@ -136,7 +148,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Tài khoản ----------
   app.get("/api/status", async (req) => ({
     hasAdmin: auth.hasAdmin(),
-    user: req.user ? { username: req.user.username } : null,
+    user: req.user
+      ? {
+          username: req.user.username,
+          kind: req.user.org ? "org" : "local",
+          name: req.user.org?.name ?? req.user.username,
+          email: req.user.org?.email ?? "",
+          orgName: req.user.org ? (org.info()?.orgName ?? "") : "",
+          // Chủ máy: mật khẩu máy, hoặc email của người đã nối máy vào công ty.
+          owner: !req.user.org || (orgLogin?.isDeviceOwner(req.user.org.userId) ?? false),
+        }
+      : null,
+    // Màn đăng nhập hiện thêm "Đăng nhập bằng email công ty" khi máy đã nối công ty.
+    orgLogin: orgLogin?.available() ? { orgName: org.info()?.orgName ?? "" } : null,
     version: deps.version ?? "",
     // Để màn đăng nhập chỉ đúng cách đặt lại mật khẩu cho máy này.
     platform: process.platform,
@@ -169,8 +193,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+  // ---------- Đăng nhập bằng email công ty (nhân viên) ----------
+  app.post<{ Body: { email?: string } }>("/api/auth/org/start", async (req, reply) => {
+    if (limiter.blocked(req.ip)) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      await orgLogin!.begin(String(req.body?.email ?? ""));
+    } catch (err) {
+      limiter.fail(req.ip);
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+    return { ok: true };
+  });
+  app.post<{ Body: { email?: string; token?: string } }>("/api/auth/org/verify", async (req, reply) => {
+    if (limiter.blocked(req.ip)) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      const r = await orgLogin!.verify(String(req.body?.email ?? ""), String(req.body?.token ?? ""));
+      limiter.reset(req.ip);
+      setSession(reply, r.token);
+      return { ok: true, name: r.identity.name };
+    } catch (err) {
+      limiter.fail(req.ip);
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
   app.post("/api/logout", async (req, reply) => {
     auth.logout(req.cookies[COOKIE]);
+    orgLogin?.logout(req.cookies[COOKIE]);
     reply.clearCookie(COOKIE, { path: "/" });
     return { ok: true };
   });
@@ -361,6 +410,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerAssistRoutes(app, { accounts, assist, replier, profiles, assistant, ownerAlerts });
 
   registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings);
+  // Phân quyền theo nick khi nhân viên đăng nhập bằng email công ty (sau khi đã biết req.accountId ở trên).
+  const sharedIds = () =>
+    new Set((deps.db.prepare("SELECT id FROM accounts WHERE org_shared = 1").all() as { id: number }[]).map((r) => r.id));
+  app.addHook("preHandler", async (req, reply) => {
+    const url = req.url.split("?")[0]!;
+    if (!url.startsWith("/api/")) return;
+    if (!req.user?.org) {
+      req.access = FULL_ACCESS;
+      return;
+    }
+    const got = orgLogin ? await orgLogin.access(req.cookies[COOKIE]!) : { owner: false, levels: new Map(), role: "" };
+    // Nick chủ máy đã tắt "thuộc công ty" thì không ai khác vào được, dù Supabase chưa kịp cập nhật.
+    const shared = sharedIds();
+    const access = got.owner ? got : { ...got, levels: new Map([...got.levels].filter(([id]) => shared.has(id))) };
+    req.access = access;
+    if (!access.owner && !access.levels.has(req.accountId)) {
+      const asked = Number(req.headers["x-cdn-account"] ?? (req.query as { account?: string } | undefined)?.account);
+      const first = [...access.levels.keys()].find((id) => accounts.row(id));
+      if (!asked && first) req.accountId = first;
+    }
+    const d = decideAccess(access, needFor(req.method, url), req.accountId);
+    if (!d.ok) return reply.code(403).send({ error: d.error });
+  });
   registerProfileRoutes(app, profiles, accounts, engineOrNull);
   registerScheduleRoutes(app, schedules);
   registerAssistantRoutes(app, accounts, assistant, replier);
@@ -504,15 +576,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------- Bản doanh nghiệp: nối máy này với công ty trên Supabase (tắt sẵn) ----------
   const org = new OrgConnection({
+    client: deps.orgClient,
     settings,
     version: deps.version ?? "",
     deviceName: os.hostname(),
     nicks: () => accounts.list().map((a) => ({ name: a.name, state: accounts.get(a.id).channel.getStatus().state })),
+    sharedNicks: () =>
+      accounts
+        .list()
+        .filter((a) => sharedIds().has(a.id))
+        .map((a) => {
+          const st = accounts.get(a.id).channel.getStatus();
+          return { localId: a.id, name: a.name, zaloUid: st.ownId ?? a.own_id ?? "", state: st.state };
+        }),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });
   if (deps.dataDir) org.start();
   app.addHook("onClose", async () => org.stop());
-  registerOrgRoutes(app, org);
+  registerOrgRoutes(app, org, {
+    setShared: (id, on) => {
+      deps.db.prepare("UPDATE accounts SET org_shared = ? WHERE id = ?").run(on ? 1 : 0, id);
+      orgLogin?.forget();
+      void org.heartbeat();
+    },
+    shared: () => [...sharedIds()],
+  });
+  orgLogin = new OrgLogin({ db: deps.db, box: deps.box, org: () => org.info(), client: deps.orgClient, log: (msg, extra) => app.log.warn(extra ?? {}, msg) });
   registerFeedbackRoutes(app, {
     url: deps.feedbackUrl ?? null,
     version: deps.version ?? "",
