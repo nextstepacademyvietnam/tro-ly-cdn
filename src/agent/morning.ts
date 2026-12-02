@@ -133,7 +133,7 @@ export class MorningSuggester {
     return out.join("\n\n");
   }
 
-  /** Đề xuất ngay (sáng tự chạy, hoặc chủ bấm). Trả mã tin trong cuộc trò chuyện, null nếu không có gì. */
+  /** Đề xuất ngay (sáng tự chạy, hoặc chủ bấm). Trả mã đoạn chat đề xuất, null nếu không đề xuất được. */
   async run(who: string, accountIds: number[], toZalo: boolean): Promise<number | null> {
     if (this.running) return null;
     const engine = this.d.engine();
@@ -150,14 +150,16 @@ export class MorningSuggester {
         messages: [{ role: "user", content: `Hôm nay ${vnDay(this.now())}. Tình hình:\n${this.situation(accountIds)}` }],
       });
       const { text, items } = parseSuggestions(raw);
-      const id = this.d.store.add({ who, role: "tro_ly", text: text || "Chào buổi sáng ạ.", cards: items.length ? [{ kind: "suggest", items }] : [] });
+      const day = new Date(this.now() + VN).toISOString().slice(5, 10).split("-").reverse().join("/");
+      const threadId = this.d.store.createThread(who, `Đề xuất việc ${day}`, "sang");
+      this.d.store.add({ who, threadId, role: "tro_ly", text: text || "Chào buổi sáng ạ.", cards: items.length ? [{ kind: "suggest", items }] : [] });
       if (toZalo && items.length && accountIds[0] !== undefined) {
         this.d.alert(
           accountIds[0],
           [`☀️ ${text}`, ...items.map((s, i) => `${i + 1}. ${s.title} — ${s.reason}`), 'Nhắn "bot làm việc 1" (hoặc 2, 3) để em lập kế hoạch, hoặc mở trang Trợ lý trong app.'].join("\n"),
         );
       }
-      return id;
+      return threadId;
     } finally {
       this.running = false;
     }

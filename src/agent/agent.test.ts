@@ -226,3 +226,45 @@ describe("đề xuất việc buổi sáng", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("đoạn chat và file gửi kèm", () => {
+  it("mỗi đoạn chat một lịch sử, tên tự đặt theo câu đầu; Zalo vào đoạn riêng", async () => {
+    const t = setup(["Dạ chào chị.", "Dạ em đây.", "Dạ."]);
+    const a = t.store.createThread("may");
+    const b = t.store.createThread("may");
+    await t.agent.chat({ ...input("Bảng giá khoá 2027 thế nào em"), threadId: a });
+    await t.agent.chat({ ...input("chào em"), threadId: b });
+    expect(t.fe.calls[1]!.messages).toEqual([{ role: "user", content: "chào em" }]);
+    expect(t.store.threads("may").find((x) => x.id === a)!.title).toBe("Bảng giá khoá 2027 thế nào em");
+    await t.agent.chatFromZalo({ accountId: 1, thread: "cloud", text: "hôm nay thế nào", author: "Thảo", allAccounts: true });
+    expect(t.store.threads("may").find((x) => x.kind === "zalo")).toBeTruthy();
+  });
+
+  it("gửi file: AI đọc nội dung, đề xuất lưu thành thẻ có ô tick; chỉ lưu mục được chọn, hoàn tác được", async () => {
+    const { ProfileStore } = await import("../core/profiles.js");
+    const t = setup([
+      'Dạ file có 3 khoá, giá mới từ 01/01. Em đề xuất:<de_xuat_luu><tai_lieu ma="1" tep="1"/><hoi_dap ma="1"><hoi>Khoá PRO giá bao nhiêu?</hoi><dap>1.999.000đ</dap></hoi_dap><thong_tin ma="1" het_han="2026-12-31">Giảm 20% đăng ký sớm</thong_tin><go_hoi_dap ma="1" so="999"/></de_xuat_luu>',
+    ]);
+    const db = (t.store as unknown as { db: import("../server/db.js").DB }).db;
+    const profiles = new ProfileStore(db);
+    profiles.update(1, { name: "CSKH", tag: "Bot CSKH", identity: { who: "Mai" }, sendMode: "draft", applies: "both", priority: 1 });
+    (t.agent as unknown as { d: Record<string, unknown> }).d.profiles = profiles;
+    const f = t.store.addFile("may", "Bang-gia.pdf", "Khoá PRO: 1.999.000đ. Khoá 179k...", 1234);
+    const r = await t.agent.chat({ ...input("Em đọc file này"), files: [f.id] });
+    expect(t.fe.calls[0]!.messages.at(-1)!.content).toContain('<tep ma="1" ten="Bang-gia.pdf"');
+    const card = t.store.get(r.messageId)!.cards.find((c) => c.kind === "save")!;
+    expect(card.kind === "save" && card.items.map((x) => x.label)).toEqual([
+      'Tài liệu cho "CSKH": Bang-gia.pdf (34 ký tự)',
+      'Hỏi đáp (tầng 2) cho "CSKH": Khoá PRO giá bao nhiêu?',
+      'Thông tin có hạn (tầng 3) cho "CSKH": Giảm 20% đăng ký sớm — tới 2026-12-31',
+    ]); // mục gỡ hỏi đáp mã 999 không có thật → bỏ
+    expect(profiles.files(1)).toEqual([]); // chưa chọn thì chưa lưu
+    await t.agent.saveProposal("may", r.messageId, [0, 1], [1], "Thảo");
+    expect(profiles.files(1).map((x) => x.name)).toEqual(["Bang-gia.pdf"]);
+    expect(t.executed).toEqual([{ kind: "faq", profileId: 1, question: "Khoá PRO giá bao nhiêu?", answer: "1.999.000đ" }]);
+    expect(profiles.notes(1)).toEqual([]);
+    await t.agent.undoMessage("may", r.messageId);
+    expect(profiles.files(1)).toEqual([]);
+    expect(t.executed).toContain("undo");
+  });
+});

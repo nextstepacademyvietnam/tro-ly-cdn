@@ -633,6 +633,30 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX task_recipients_thread ON task_recipients (account_id, thread_id, status);
    CREATE INDEX task_recipients_queue ON task_recipients (account_id, status);`,
+  // v29: Trợ lý — nhiều đoạn chat (mỗi người nhiều đoạn; đoạn Zalo, đề xuất sáng, báo cáo nhiệm vụ riêng) và file chủ gửi trong chat.
+  `CREATE TABLE agent_threads (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     who TEXT NOT NULL,
+     title TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL DEFAULT 'chat',
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX agent_threads_who ON agent_threads (who, updated_at);
+   ALTER TABLE agent_messages ADD COLUMN thread_id INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE agent_messages ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+   INSERT INTO agent_threads (who, title, kind, created_at, updated_at)
+     SELECT who, 'Trò chuyện', 'chat', MIN(created_at), MAX(created_at) FROM agent_messages GROUP BY who;
+   UPDATE agent_messages SET thread_id = (SELECT t.id FROM agent_threads t WHERE t.who = agent_messages.who);
+   CREATE INDEX agent_messages_thread ON agent_messages (thread_id, id);
+   CREATE TABLE agent_files (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     who TEXT NOT NULL,
+     name TEXT NOT NULL,
+     text TEXT NOT NULL,
+     bytes INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL
+   );`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

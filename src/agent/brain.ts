@@ -75,7 +75,16 @@ export interface ChatInput {
   accounts: number[];
   /** Nick đang chọn (mặc định khi chủ không nói rõ và chỉ có một nick hợp lý). */
   current?: number;
+  /** Đoạn chat (không có = đoạn chat thường gần nhất). */
+  threadId?: number;
+  /** Mã các file chủ gửi kèm (đã tải lên qua /api/agent/files). */
+  files?: number[];
 }
+
+/** Mỗi file đưa cho AI tối đa ngần này ký tự trong lượt gửi. */
+const FILE_PROMPT_MAX = 24_000;
+/** Mức tài liệu khuyên dùng mỗi tính cách (bot đọc trọn tài liệu mỗi lần trả lời). */
+export const DOCS_ADVISED_CHARS = 30_000;
 
 export interface ChatResult {
   messageId: number;
@@ -98,9 +107,10 @@ export class Agent {
     this.now = d.now ?? Date.now;
   }
 
-  /** Trợ lý đang trả lời cuộc trò chuyện này (mốc bắt đầu), 0 nếu rảnh. */
-  busy(who: string): number {
-    return this.busySince.get(who) ?? 0;
+  /** Trợ lý đang trả lời đoạn chat này (mốc bắt đầu), 0 nếu rảnh. */
+  busy(who: string, threadId?: number): number {
+    if (!threadId) return [...this.busySince].find(([k]) => k.startsWith(`${who}#`))?.[1] ?? 0;
+    return this.busySince.get(`${who}#${threadId}`) ?? 0;
   }
 
   /** Một lượt trò chuyện; các lượt của cùng một người chạy lần lượt. */
@@ -114,7 +124,9 @@ export class Agent {
   /** Lệnh qua Zalo (Cloud của tôi / nick admin): cùng cuộc trò chuyện của chủ máy. */
   async chatFromZalo(input: { accountId: number; thread: string; text: string; author: string; allAccounts: boolean }) {
     const accounts = input.allAccounts ? this.d.accounts.list().map((a) => a.id) : [input.accountId];
-    const r = await this.chat({ who: input.allAccounts ? "may" : `zalo:${input.accountId}:${input.thread}`, text: input.text, channel: "zalo", author: input.author, accounts, current: input.accountId });
+    const who = input.allAccounts ? "may" : `zalo:${input.accountId}:${input.thread}`;
+    const threadId = this.d.store.ensureThread(who, "zalo", "Zalo");
+    const r = await this.chat({ who, threadId, text: input.text, channel: "zalo", author: input.author, accounts, current: input.accountId });
     return { text: r.text, undo: r.undo };
   }
 
@@ -127,26 +139,33 @@ export class Agent {
     for (const s of [...steps].reverse()) await s.run();
     this.d.store.setCards(
       messageId,
-      msg.cards.map((c) => (c.kind === "done" ? { ...c, undoable: false, undone: true } : c)),
+      msg.cards.map((c) => (c.kind === "done" || c.kind === "save" ? { ...c, undoable: false, undone: true } : c)),
     );
     return `Đã hoàn tác: ${steps.map((s) => s.what).join("; ")}.`;
   }
 
-  private async turn(input: ChatInput): Promise<ChatResult> {
-    this.busySince.set(input.who, this.now());
+  private async turn(input0: ChatInput): Promise<ChatResult> {
+    const threadId = input0.threadId && this.d.store.thread(input0.who, input0.threadId) ? input0.threadId : this.d.store.ensureThread(input0.who, "chat", "");
+    const input = { ...input0, threadId };
+    const key = `${input.who}#${threadId}`;
+    this.busySince.set(key, this.now());
     try {
       return await this.turnInner(input);
     } finally {
-      this.busySince.delete(input.who);
+      this.busySince.delete(key);
     }
   }
 
   private async turnInner(input: ChatInput): Promise<ChatResult> {
     const turnStart = this.now();
-    const history = this.d.store.recent(input.who, HISTORY);
-    this.d.store.add({ who: input.who, role: "chu", channel: input.channel, author: input.author, text: input.text }, this.now());
+    const history = this.d.store.recent(input.who, HISTORY, undefined, input.threadId);
+    const files = (input.files ?? []).map((id) => this.d.store.file(input.who, id)).filter((x): x is NonNullable<typeof x> => Boolean(x)).slice(0, 5);
+    this.d.store.add(
+      { who: input.who, threadId: input.threadId, role: "chu", channel: input.channel, author: input.author, text: input.text, files: files.map((x) => ({ id: x.id, name: x.name, chars: x.text.length })) },
+      this.now(),
+    );
     const reply = (text: string, cards: AgentCard[] = [], undo: Undo[] = []): ChatResult => {
-      const messageId = this.d.store.add({ who: input.who, role: "tro_ly", channel: input.channel, text, cards }, this.now());
+      const messageId = this.d.store.add({ who: input.who, threadId: input.threadId, role: "tro_ly", channel: input.channel, text, cards }, this.now());
       if (undo.length) this.undo.set(messageId, undo);
       return { messageId, text, undo };
     };
@@ -156,7 +175,11 @@ export class Agent {
     if (!accounts.length) return reply("Bạn chưa có nick Zalo nào để mình làm việc.");
 
     const system = this.systemPrompt(input, accounts);
-    const messages = toChat(history, input.text);
+    // File gửi kèm: đưa nội dung cho AI ngay lượt này (lượt sau chỉ còn tên + mã tệp, AI cần thì đề xuất lưu theo mã).
+    const fileBlocks = files.map(
+      (x) => `<tep ma="${x.id}" ten="${x.name.replace(/"/g, "'")}" ky_tu="${x.text.length}">\n${x.text.slice(0, FILE_PROMPT_MAX)}${x.text.length > FILE_PROMPT_MAX ? "\n…(file dài, đã cắt bớt khi đọc; lưu làm tài liệu vẫn lưu đủ)" : ""}\n</tep>`,
+    );
+    const messages = toChat(history, [input.text, ...fileBlocks].join("\n\n"));
     let parsed = parseAgentReply("");
     for (let round = 0; round <= MAX_ROUNDS; round++) {
       let raw: string;
@@ -198,7 +221,20 @@ export class Agent {
         done.push(`⚠️ ${(err as Error).message}`);
       }
     }
-    const text = parsed.text || (done.length ? "Mình đã làm xong:" : "Mình chưa hiểu ý bạn, bạn nói rõ hơn giúp mình nhé.");
+    // Đề xuất lưu: kiểm từng mục (tính cách, tệp, hỏi đáp có thật), mục hỏng thì bỏ và báo.
+    const saveItems: { label: string; call: { tag: string; attrs: Record<string, string>; body: string } }[] = [];
+    for (const call of parsed.proposals.slice(0, 30)) {
+      try {
+        saveItems.push({ label: this.saveLabel(call, accounts, input), call });
+      } catch (err) {
+        done.push(`⚠️ Bỏ một mục đề xuất: ${(err as Error).message}`);
+      }
+    }
+    if (saveItems.length) {
+      extra.push({ kind: "save", items: saveItems });
+      zalo.push(`Em đề xuất lưu:\n${saveItems.map((x, i) => `${i + 1}. ${x.label}`).join("\n")}\nMở trang Trợ lý trong app để chọn và lưu.`);
+    }
+    const text = parsed.text || (done.length ? "Mình đã làm xong:" : saveItems.length ? "Em đề xuất lưu như sau:" : "Mình chưa hiểu ý bạn, bạn nói rõ hơn giúp mình nhé.");
     const cards: AgentCard[] = [...(done.length ? [{ kind: "done" as const, items: done, undoable: undo.length > 0 }] : []), ...extra];
     // Zalo không vẽ thẻ: ghép việc đã làm (và kế hoạch) vào chữ.
     const full = input.channel === "zalo" && (done.length || zalo.length) ? [text, ...done, ...zalo].join("\n") : text;
@@ -236,6 +272,8 @@ export class Agent {
       "  · Tầng 2 (<hoi_dap>): kiến thức lâu dài khách hay hỏi — giá, chính sách, cách đăng ký, lịch học cố định.",
       "  · Tầng 3 (<thong_tin het_han>): thông tin có hạn — khuyến mãi, lịch khai giảng đợt này, số chỗ còn, lịch nghỉ.",
       "- Học việc: khi chủ kể / giải thích điều bot nên biết, hoặc sửa cách bot trả lời, hãy ĐỀ XUẤT ghi vào tầng phù hợp (nói rõ tầng nào, tính cách nào, nội dung sẽ ghi). Chủ đồng ý (ừ, ghi đi, ok) hoặc đã ra lệnh rõ thì mới ghi. Trước khi đề xuất, đọc <tinh_cach> để không ghi trùng hay mâu thuẫn; mâu thuẫn thì hỏi chủ giữ cái nào.",
+      "- Chủ gửi file (<tep>): đọc kỹ, tóm tắt 2–4 ý chính, rồi ĐỀ XUẤT LƯU bằng <de_xuat_luu> (chủ tick chọn trên giao diện): lưu cả file làm tài liệu khi đó là tài liệu tham khảo dài (bảng giá, chính sách, giáo trình); tách thành hỏi đáp các câu khách hay hỏi; thông tin có hạn thì thong_tin kèm het_han; mâu thuẫn với kiến thức cũ thì thêm go_hoi_dap / sửa. Đọc <tinh_cach> trước để biết đã có gì và tài liệu đang dài bao nhiêu (khuyên tổng tài liệu mỗi tính cách dưới 30.000 ký tự; vượt thì đề xuất tách hỏi đáp thay vì lưu cả file). File chỉ để làm việc (VD danh sách khách) thì không đề xuất lưu.",
+      "- Chủ kể điều bot nên biết mà chưa nói rõ \"ghi đi\": cũng dùng <de_xuat_luu> thay vì ghi ngay.",
       "- Chủ hỏi bot còn thiếu gì / nên dạy thêm gì: dùng <goi_y_kien_thuc>, đề xuất tối đa 5 mục quan trọng nhất (nhiều khách hỏi nhất trước), mỗi mục nói rõ tầng nào.",
       "- Chủ giao việc nhắn cho một nhóm khách (hỏi thăm, hỏi cảm nhận, giới thiệu sản phẩm…): hỏi lại nếu thiếu (nhóm / nhãn nào, mục đích, khi nào gửi), đọc <tinh_cach> để tin mẫu đúng giọng và đúng thông tin, rồi <lap_nhiem_vu>. Trả lời chủ ngắn gọn rằng kế hoạch đã sẵn để duyệt; không tự duyệt.",
       "- Chủ nhờ nhắn MỘT hay VÀI khách cụ thể (theo tên hoặc số điện thoại): cũng dùng <lap_nhiem_vu gui_toi=\"khach\">, một tin mẫu là đủ, rồi chờ chủ duyệt. Không bảo chủ tự gửi khi việc đó làm được bằng nhiệm vụ.",
@@ -395,8 +433,10 @@ export class Agent {
           "Tầng 1:",
           ...Object.keys(IDENTITY_TITLE).map((k) => `- ${k} (${IDENTITY_TITLE[k]}): ${(idt[k] || "(trống)").slice(0, 600)}`),
           `Tầng 2 — hỏi đáp (${faqs.length}):`,
-          ...faqs.slice(0, 40).map((x) => `- H: ${x.question.slice(0, 160)} | Đ: ${x.answer.slice(0, 200)}`),
-          files.length ? `Tài liệu: ${files.map((x) => `${x.name} (${x.chars} ký tự)`).join(", ")}` : "Tài liệu: (chưa có)",
+          ...faqs.slice(0, 40).map((x) => `- mã ${x.id}: H: ${x.question.slice(0, 160)} | Đ: ${x.answer.slice(0, 200)}`),
+          files.length
+            ? `Tài liệu (tổng ${files.reduce((n, x) => n + x.chars, 0).toLocaleString("vi-VN")} / khuyên dưới ${DOCS_ADVISED_CHARS.toLocaleString("vi-VN")} ký tự): ${files.map((x) => `${x.name} (${x.chars} ký tự)`).join(", ")}`
+            : "Tài liệu: (chưa có)",
           `Tầng 3 — thông tin có hạn (${notes.length}):`,
           ...notes.map((n) => `- ${n.text.slice(0, 200)}${n.expiresOn ? ` (tới ${n.expiresOn})` : " (không hạn)"}`),
         ].join("\n");
@@ -574,6 +614,84 @@ export class Agent {
     }
   }
 
+  /** Mô tả một mục đề xuất lưu (kiểm tính cách / tệp / hỏi đáp có thật). */
+  private saveLabel(call: { tag: string; attrs: Record<string, string>; body: string }, accounts: number[], input: ChatInput): string {
+    const id = this.nickOf(call as ToolCall, accounts, input.current);
+    if (!id) throw new Error("cần nói rõ nick");
+    const p = this.profileOf(id, call.attrs.ma);
+    const q = (t: string) => (/<hoi>([\s\S]*?)<\/hoi>/i.exec(call.body)?.[1] ?? "").trim() || t;
+    switch (call.tag) {
+      case "tai_lieu": {
+        const file = this.d.store.file(input.who, Number(call.attrs.tep));
+        if (!file) throw new Error(`không có tệp mã ${call.attrs.tep}`);
+        return `Tài liệu cho "${p.name}": ${file.name} (${file.text.length.toLocaleString("vi-VN")} ký tự)`;
+      }
+      case "hoi_dap":
+        return `Hỏi đáp (tầng 2) cho "${p.name}": ${q("?").slice(0, 140)}`;
+      case "thong_tin":
+        return `Thông tin có hạn (tầng 3) cho "${p.name}": ${call.body.slice(0, 140)}${call.attrs.het_han ? ` — tới ${call.attrs.het_han}` : ""}`;
+      case "sua_tinh_cach":
+        return `Tầng 1 của "${p.name}" (${IDENTITY_TITLE[(call.attrs.muc ?? "").toLowerCase()] ?? call.attrs.muc}): ${call.body.slice(0, 140)}`;
+      case "go_hoi_dap": {
+        const faq = this.d.profiles.faqs(p.id).find((x) => x.id === Number(call.attrs.so));
+        if (!faq) throw new Error(`không có hỏi đáp mã ${call.attrs.so}`);
+        return `Gỡ hỏi đáp cũ của "${p.name}": ${faq.question.slice(0, 140)}`;
+      }
+      default:
+        throw new Error(`không rõ mục "${call.tag}"`);
+    }
+  }
+
+  /** Chủ bấm Lưu trên thẻ đề xuất: làm các mục đã tick (mục đã lưu thì bỏ qua), có hoàn tác. */
+  async saveProposal(who: string, messageId: number, indexes: number[], accounts: number[], author: string): Promise<string[]> {
+    const msg = this.d.store.get(messageId);
+    if (!msg || msg.who !== who) throw new Error("Không có đề xuất này");
+    const ci = msg.cards.findIndex((c) => c.kind === "save");
+    const card = msg.cards[ci];
+    if (!card || card.kind !== "save") throw new Error("Tin này không có đề xuất lưu");
+    if (card.undone) throw new Error("Đề xuất này đã hoàn tác");
+    const saved = new Set(card.saved ?? []);
+    const results = [...(card.results ?? [])];
+    const undo: Undo[] = [...(this.undo.get(messageId) ?? [])];
+    const input: ChatInput = { who, text: "", channel: "app", author, accounts, threadId: msg.threadId };
+    for (const i of [...new Set(indexes)].sort((a, b) => a - b)) {
+      const item = card.items[i];
+      if (!item || saved.has(i)) continue;
+      try {
+        const r = await this.saveOne(item.call, accounts, input);
+        results.push(r.text);
+        if (r.undo) undo.push(r.undo);
+        saved.add(i);
+      } catch (err) {
+        results.push(`⚠️ ${item.label}: ${(err as Error).message}`);
+      }
+    }
+    if (undo.length) this.undo.set(messageId, undo);
+    const cards = [...msg.cards];
+    cards[ci] = { ...card, saved: [...saved], results, undoable: undo.length > 0 };
+    this.d.store.setCards(messageId, cards);
+    return results;
+  }
+
+  private async saveOne(call: { tag: string; attrs: Record<string, string>; body: string }, accounts: number[], input: ChatInput): Promise<{ text: string; undo?: Undo }> {
+    const id = this.nickOf(call as ToolCall, accounts, input.current);
+    if (!id) throw new Error("cần nói rõ nick");
+    const p = this.profileOf(id, call.attrs.ma);
+    if (call.tag === "tai_lieu") {
+      const file = this.d.store.file(input.who, Number(call.attrs.tep));
+      if (!file) throw new Error("tệp không còn");
+      const fid = this.d.profiles.addFile(p.id, file.name, file.text, file.bytes);
+      return { text: `📄 Đã lưu tài liệu "${file.name}" cho "${p.name}".`, undo: { what: `lưu tài liệu ${file.name}`, run: () => this.d.profiles.removeFile(fid) } };
+    }
+    if (call.tag === "go_hoi_dap") {
+      const faq = this.d.profiles.faqs(p.id).find((x) => x.id === Number(call.attrs.so));
+      if (!faq) throw new Error("hỏi đáp không còn");
+      this.d.profiles.removeFaq(p.id, faq.id);
+      return { text: `🗑️ Đã gỡ hỏi đáp cũ: ${faq.question}`, undo: { what: "gỡ hỏi đáp", run: () => void this.d.profiles.saveFaq(p.id, { question: faq.question, answer: faq.answer }) } };
+    }
+    return this.write(call as ToolCall<WriteTag>, accounts, input, 0);
+  }
+
   /** Sửa tầng 1 của một tính cách (thêm dòng hoặc viết lại một mục), có hoàn tác. */
   private editIdentity(id: number, call: ToolCall<WriteTag>): { text: string; undo: Undo } {
     const p = this.profileOf(id, call.attrs.ma);
@@ -640,7 +758,9 @@ function toChat(history: AgentMessage[], current: string): ChatMessage[] {
     const extra = m.role === "tro_ly"
       ? m.cards.flatMap((c) => (c.kind === "done" ? c.items : c.kind === "suggest" ? c.items.map((x, i) => `Việc ${i + 1}: ${x.title} — ${x.command}`) : []))
       : [];
-    const body = extra.length ? `${m.text}\n${extra.join("\n")}` : m.text;
+    const sent = m.files.map((x) => `[File đã gửi: ${x.name} (mã tệp ${x.id}, ${x.chars} ký tự)]`);
+    const lines = [...sent, ...extra];
+    const body = lines.length ? `${m.text}\n${lines.join("\n")}` : m.text;
     const last = out[out.length - 1];
     if (last && last.role === role) last.content += `\n${body}`;
     else out.push({ role, content: body });

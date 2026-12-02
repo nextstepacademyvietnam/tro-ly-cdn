@@ -41,7 +41,7 @@ import { OverviewPage } from "./pages/mkt/OverviewPage";
 import { ChannelsPage } from "./pages/mkt/ChannelsPage";
 import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
 import { InsightPage } from "./pages/InsightPage";
-import { AgentPage } from "./pages/AgentPage";
+import { type AgentTab, AgentPage } from "./pages/AgentPage";
 import { TasksPage } from "./pages/TasksPage";
 import "./mkt.css";
 import "./care.css";
@@ -188,6 +188,11 @@ export function App() {
     setMenuOpen(false);
   };
   const [openTask, setOpenTask] = useState<number | null>(null);
+  const [agentTab, setAgentTab] = useState<AgentTab>(() => (prefs.get("agentTab") === "tinhcach" ? "tinhcach" : "chat"));
+  const chooseAgentTab = (t: AgentTab) => {
+    prefs.set("agentTab", t);
+    setAgentTab(t);
+  };
   const goInbox = (m: InboxMode, threadId?: string) => {
     prefs.set("inbox", m);
     setInboxMode(m);
@@ -315,7 +320,7 @@ export function App() {
           {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
           {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
           {allowed("insight") && nav("insight", Lightbulb)}
-          {allowed("profiles") && nav("profiles", Sparkles)}
+          {allowed("profiles") && !manager && nav("profiles", Sparkles)}
           {mktOn && (
             <>
               <div className="nav-section">MKT</div>
@@ -433,7 +438,14 @@ export function App() {
             )}
             {page === "troly" && (
               <div className="page">
-                <AgentPage onNeedEngine={() => goSettings("models")} onOpenTask={(id) => (setOpenTask(id), go("nhiemvu"))} />
+                <AgentPage
+                  tab={agentTab}
+                  onTab={chooseAgentTab}
+                  accounts={accounts}
+                  accountId={accountId!}
+                  onNeedEngine={() => goSettings("models")}
+                  onOpenTask={(id) => (setOpenTask(id), go("nhiemvu"))}
+                />
               </div>
             )}
             {page === "nhiemvu" && (

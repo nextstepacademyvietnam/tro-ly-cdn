@@ -638,7 +638,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     },
     notify: (id, text, threadId) => assistant.notify(id, "task", text, threadId),
     alert: (id, text) => ownerAlerts.alert(id, text),
-    agentNote: (who, text, taskId) => void agentStore.add({ who, role: "tro_ly", text, cards: [{ kind: "task", taskId }] }),
+    agentNote: (who, text, taskId) =>
+      void agentStore.add({ who, threadId: agentStore.ensureThread(who, "nhiem_vu", "Báo cáo nhiệm vụ"), role: "tro_ly", text, cards: [{ kind: "task", taskId }] }),
     engine: engineOrNull,
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });

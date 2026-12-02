@@ -25,8 +25,33 @@ function attrs(s: string): Record<string, string> {
   return out;
 }
 
-/** Tách câu trả lời của AI thành: thẻ đọc, thẻ ghi (đúng thứ tự), và phần chữ gửi chủ (đã bỏ thẻ). */
-export function parseAgentReply(raw: string): { reads: ToolCall<ReadTag>[]; writes: ToolCall<WriteTag>[]; text: string } {
+/** Các mục được đề xuất lưu (chủ tick rồi bấm Lưu mới làm). */
+export const SAVE_TAGS = ["tai_lieu", "hoi_dap", "thong_tin", "sua_tinh_cach", "go_hoi_dap"] as const;
+const SAVE_PAIRED = new RegExp(`<(${SAVE_TAGS.join("|")})\\b([^>]*)>([\\s\\S]*?)</\\1\\s*>`, "gi");
+const SAVE_SELF = new RegExp(`<(${SAVE_TAGS.join("|")})\\b([^>]*?)/\\s*>`, "gi");
+
+/** Đọc các mục trong <de_xuat_luu>…</de_xuat_luu> (đúng thứ tự). */
+export function parseSaveItems(inner: string): ToolCall[] {
+  const out: (ToolCall & { at: number })[] = [];
+  const rest = inner.replace(SAVE_PAIRED, (all, tag: string, at: string, body: string, offset: number) => {
+    out.push({ tag: tag.toLowerCase(), attrs: attrs(at), body: body.trim(), at: offset });
+    return " ".repeat(all.length);
+  });
+  rest.replace(SAVE_SELF, (all, tag: string, at: string, offset: number) => {
+    out.push({ tag: tag.toLowerCase(), attrs: attrs(at), body: "", at: offset });
+    return "";
+  });
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...c }) => c);
+}
+
+/** Tách câu trả lời của AI thành: thẻ đọc, thẻ ghi (đúng thứ tự), đề xuất lưu, và phần chữ gửi chủ (đã bỏ thẻ). */
+export function parseAgentReply(raw0: string): { reads: ToolCall<ReadTag>[]; writes: ToolCall<WriteTag>[]; text: string; proposals: ToolCall[] } {
+  // Đề xuất lưu tách riêng trước: các mục bên trong KHÔNG được làm ngay.
+  const proposals: ToolCall[] = [];
+  const raw = raw0.replace(/<de_xuat_luu\b[^>]*>([\s\S]*?)<\/de_xuat_luu\s*>/gi, (all, inner: string) => {
+    proposals.push(...parseSaveItems(inner));
+    return "";
+  });
   const calls: (ToolCall & { at: number })[] = [];
   let text = raw.replace(PAIRED, (all, tag: string, at: string, body: string, offset: number) => {
     calls.push({ tag: tag.toLowerCase(), attrs: attrs(at), body: body.trim(), at: offset });
@@ -45,7 +70,7 @@ export function parseAgentReply(raw: string): { reads: ToolCall<ReadTag>[]; writ
     .replace(/<\/?(tra_loi|ket_qua|suy_nghi)[^>]*>/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { reads, writes, text };
+  return { reads, writes, text, proposals };
 }
 
 /** Hướng dẫn công cụ trong lời nhắc hệ thống. */
@@ -85,6 +110,10 @@ export function toolGuide(multiNick: boolean): string {
     "<duyet_nhiem_vu ma=\"MÃ\"/> chỉ khi chủ vừa nói rõ duyệt / chạy đi cho một kế hoạch đang chờ duyệt | <huy_nhiem_vu ma=\"MÃ\"/> bỏ kế hoạch chưa chạy",
     "<tam_dung_nhiem_vu ma=\"MÃ\"/> | <chay_tiep_nhiem_vu ma=\"MÃ\"/> | <ket_thuc_nhiem_vu ma=\"MÃ\"/> dừng gửi, tổng kết ngay",
     "Chủ muốn sửa kế hoạch (đổi tin mẫu, giờ chạy, đối tượng): huỷ kế hoạch cũ và lập kế hoạch mới.",
+    "",
+    "## Đề xuất lưu kiến thức (chủ tick chọn rồi bấm Lưu; app KHÔNG lưu khi chưa được chọn)",
+    `<de_xuat_luu><tai_lieu${nick} ma="MÃ TÍNH CÁCH" tep="MÃ TỆP"/><hoi_dap${nick} ma="MÃ TÍNH CÁCH"><hoi>…</hoi><dap>…</dap></hoi_dap><thong_tin${nick} ma="MÃ TÍNH CÁCH" het_han="YYYY-MM-DD">…</thong_tin><sua_tinh_cach${nick} ma="…" muc="…" cach="them">…</sua_tinh_cach><go_hoi_dap${nick} ma="MÃ TÍNH CÁCH" so="MÃ HỎI ĐÁP"/></de_xuat_luu>`,
+    "  tai_lieu = lưu cả file chủ gửi (mã tệp) làm tài liệu của tính cách; go_hoi_dap = gỡ hỏi đáp cũ bị mâu thuẫn (mã hỏi đáp lấy từ <tinh_cach>).",
     "",
     "<nho>điều cần nhớ lâu dài</nho> khi chủ dặn nhớ (cách xưng hô, sở thích báo cáo, sự thật về sản phẩm, quy định) | <quen ma=\"MÃ NHỚ\"/> xoá một điều đã nhớ",
   ]
