@@ -724,3 +724,14 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
   .agent3.left-open .agent-scrim, .agent3.right-open .agent-scrim { display: block; position: fixed; inset: 0; z-index: 39; background: rgb(0 0 0 / 0.3); }
   .agent-main { min-height: calc(100vh - 170px); }
 }
+
+/* Trang Gửi tin (gộp Lịch gửi + Nhiệm vụ) */
+.row-badges { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.badge.kind-badge { background: var(--primary-light, var(--secondary)); color: var(--primary-ink); }
+.tasks-head .primary svg { width: 16px; height: 16px; }
+.send-new-menu { display: grid; gap: 4px; padding: 6px; width: min(360px, 86vw); }
+.send-new-menu button { display: flex; align-items: flex-start; gap: 10px; text-align: left; white-space: normal; height: auto; padding: 10px; border: none; background: none; border-radius: 8px; justify-content: flex-start; }
+.send-new-menu button:hover { background: var(--item-hover); }
+.send-new-menu button > svg { width: 20px; height: 20px; flex: none; margin-top: 2px; color: var(--primary-ink); }
+.send-new-menu button > span { display: grid; gap: 2px; }
+.task-list .sched-list, .task-list > ul { margin: 0; }
