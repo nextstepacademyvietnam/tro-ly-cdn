@@ -380,8 +380,18 @@ export class Replier {
     if (!acc) return false;
     const conv = acc.inbox.conversation(threadId);
     if (!conv) return false;
-    const last = acc.inbox.messages(threadId, 1)[0];
-    if (!last || last.direction !== "in") return false;
+    const tail = acc.inbox.messages(threadId, 30);
+    if (tail.at(-1)?.direction !== "in") return false;
+    // Tin khách nhắn liền sau tin cuối của bên mình: lấy tin mới nhất trợ lý đọc được (chữ, ảnh, file). Tin thoại /
+    // video (lý do thường gặp khiến hội thoại "chờ người thật") thì bỏ qua, nếu không bot lại chuyển người ngay.
+    let last: (typeof tail)[number] | undefined;
+    for (let i = tail.length - 1; i >= 0 && tail[i]!.direction === "in"; i--) {
+      if (!/voice|video|sticker/i.test(tail[i]!.kind)) {
+        last = tail[i];
+        break;
+      }
+    }
+    if (!last) return false;
     const event: InboundEvent = {
       threadId,
       threadType: conv.thread_type,
@@ -393,7 +403,8 @@ export class Replier {
       isSelf: false,
       mentions: [],
       msgType: last.kind,
-      receivedAt: last.created_at,
+      // Chủ bấm bật lại thì trả lời dù tin đã quá 10 phút (luật "tin cũ" chỉ để chặn tin Zalo gửi lại khi nối lại).
+      receivedAt: this.now(),
     };
     await this.process(accountId, event);
     return true;

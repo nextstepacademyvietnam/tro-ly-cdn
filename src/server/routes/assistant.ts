@@ -59,7 +59,8 @@ export function registerAssistantRoutes(app: FastifyInstance, accounts: AccountM
     const threadId = req.params.id;
     accounts.get(accountId).inbox.resumeAi(threadId);
     const last = accounts.get(accountId).inbox.messages(threadId, 1)[0];
-    const answering = Boolean(req.body?.answerNow) && last?.direction === "in";
+    // Mặc định trả lời luôn tin khách đang chờ (cả nút ở khung "Chờ người thật"); answerNow=false thì chỉ bật lại.
+    const answering = req.body?.answerNow !== false && last?.direction === "in";
     if (answering) void replier.answerNow(accountId, threadId).catch((err) => req.log.warn({ err }, "Trợ lý chưa trả lời được sau khi bật lại"));
     return { ok: true, answering };
   });

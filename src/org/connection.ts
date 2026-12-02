@@ -71,6 +71,9 @@ export interface OrgDeps {
   client?: (url: string, anonKey: string) => SupabaseClient;
   now?: () => number;
   log?: (msg: string, extra?: object) => void;
+  /** Phiên đăng nhập doanh nghiệp của máy hỏng hẳn (cần nối lại bằng mã gửi về email). */
+  /** key: đuôi phiên hỏng (để không báo lại mỗi lần app khởi động, tới khi nối lại). */
+  onSessionLost?: (orgName: string, key: string) => void;
 }
 
 /**
@@ -217,8 +220,11 @@ export class OrgConnection {
       }
       this.lastSync = this.now();
     } catch (err) {
+      const was = this.error;
       this.error = (err as Error).message;
       this.d.log?.("Đồng bộ doanh nghiệp lỗi", { err: this.error });
+      // Phiên hỏng (phải nối lại bằng mã email): báo chủ MỘT lần, không im lặng lỗi mãi trong nhật ký.
+      if (/hết hạn, hãy nối lại/.test(this.error) && !/hết hạn, hãy nối lại/.test(was)) this.d.onSessionLost?.(this.saved()?.orgName ?? "", (this.saved()?.refreshToken ?? "").slice(-12));
     }
   }
 

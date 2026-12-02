@@ -720,6 +720,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           return { localId: a.id, name: a.name, zaloUid: st.ownId ?? a.own_id ?? "", state: st.state };
         }),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+    onSessionLost: (orgName, key) => {
+      if (settings.get<string>("org.sessionLostAlerted") === key) return;
+      settings.set("org.sessionLostAlerted", key);
+      const text = `Máy này mất kết nối với công ty "${orgName}" (phiên đăng nhập hết hạn, thường do máy tắt / ngủ đúng lúc đang làm mới phiên). Nick không đồng bộ lên trang quản lý, nhân viên đăng nhập bằng email chưa vào được. Vào Cài đặt → Doanh nghiệp → Ngắt kết nối rồi nối lại bằng mã kết nối và mã gửi về email.`;
+      for (const a of accounts.list()) assistant.notify(a.id, "error", text);
+      const first = accounts.list()[0];
+      if (first) ownerAlerts.alert(first.id, text);
+    },
   });
   if (deps.dataDir) org.start();
   app.addHook("onClose", async () => org.stop());

@@ -762,11 +762,14 @@ function Thread({
               </span>
               {conversation.handoff_reason && <span className="push">{conversation.handoff_reason}</span>}
             </div>
-            <p className="small muted">Trợ lý không trả lời hội thoại này tới {timeAndDay(conversation.handoff_until)}. Bạn trả lời khách ở ô bên dưới.</p>
+            <p className="small muted">
+              Trợ lý không trả lời hội thoại này tới {timeAndDay(conversation.handoff_until)}. Bạn trả lời khách ở ô bên dưới, hoặc bấm nút để trợ lý trả lời luôn tin
+              khách vừa nhắn (bỏ qua tin thoại, video trợ lý chưa nghe được).
+            </p>
             <div className="task-actions">
               <button
                 type="button"
-                onClick={() => api(`/api/zalo/conversations/${encodeURIComponent(id)}/resume`, { method: "POST" }).then(onChanged)}
+                onClick={() => api(`/api/zalo/conversations/${encodeURIComponent(id)}/resume`, { body: { answerNow: true } }).then(onChanged)}
               >
                 Cho trợ lý trả lời tiếp
               </button>
