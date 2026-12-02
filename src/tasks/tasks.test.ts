@@ -52,6 +52,8 @@ function setup(opts: { engineReply?: string } = {}) {
     groupMembers: async () => [],
     trackedGroups: () => [],
     excluded: () => ["cloud"],
+    findCustomers: (_id: number, q: string) => (q === "Lan" ? [{ threadId: "k1", name: "Lan" }] : []),
+    findByPhone: async (_id: number, phones: string[]) => new Map(phones.filter((p) => p === "0336776697").map((p) => [p, { uid: "u-hieu", name: "Hiếu" }])),
     notify: (_id, text) => void notices.push(text),
     alert: () => undefined,
     agentNote: () => undefined,
@@ -159,5 +161,12 @@ describe("Nhiệm vụ gửi tin", () => {
     const done = t.tasks.store.get(task.id)!;
     expect(done.status).toBe("xong");
     expect(done.report).toMatch(/^Đã gửi 2\/2 người\. Trả lời: 1 \(50%\)/);
+  });
+
+  it("khách cụ thể: theo tên trong Hộp thư, theo số chưa có thì tìm Zalo theo số; số không có Zalo thì báo rõ", async () => {
+    const t = setup();
+    const task = await t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["Lan", "+84 336 776 697"] }, samples: ["Chào {tên}"] });
+    expect(t.tasks.store.recipients(task.id).map((r) => [r.threadId, r.name])).toEqual([["k1", "Lan"], ["u-hieu", "Hiếu"]]);
+    await expect(t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["0900000000"] } })).rejects.toThrow(/không tìm thấy trên Zalo/);
   });
 });

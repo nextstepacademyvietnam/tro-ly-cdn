@@ -10,7 +10,9 @@ export type TaskTarget =
   | { kind: "members"; groupId: string; name: string }
   | { kind: "group"; groupId: string; name: string }
   | { kind: "label"; label: string }
-  | { kind: "filter"; filter: "tu_khoa" | "im_lang" | "cho_tra_loi"; keyword?: string; days?: number; desc: string };
+  | { kind: "filter"; filter: "tu_khoa" | "im_lang" | "cho_tra_loi"; keyword?: string; days?: number; desc: string }
+  /** Một hay vài khách cụ thể, theo tên (trong Hộp thư) hoặc số điện thoại (số chưa có thì tìm Zalo theo số). */
+  | { kind: "people"; queries: string[] };
 
 export interface Task {
   id: number;

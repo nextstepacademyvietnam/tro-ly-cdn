@@ -626,6 +626,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     groupMembers: (id, groupId) => accounts.groupMembers(id, groupId),
     trackedGroups: (id) => groups.tracked(id),
     excluded: (id) => [admins.cloudThread(id), ...admins.ids(id)].filter(Boolean),
+    findCustomers: (id, q) => {
+      const acc = accounts.replierAccount(id);
+      return acc ? adminCommands.findCustomers(id, acc, q) : [];
+    },
+    findByPhone: async (id, phones) => {
+      if (zaloMatcher) return zaloMatcher.lookupNow(id, phones);
+      // Chưa nối CRM (không có bộ tìm nền): tìm thẳng, tối đa 5 số một lần.
+      return accounts.get(id).channel.usersByPhones(phones.slice(0, 5));
+    },
     notify: (id, text, threadId) => assistant.notify(id, "task", text, threadId),
     alert: (id, text) => ownerAlerts.alert(id, text),
     agentNote: (who, text, taskId) => void agentStore.add({ who, role: "tro_ly", text, cards: [{ kind: "task", taskId }] }),

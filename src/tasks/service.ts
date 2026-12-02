@@ -35,6 +35,10 @@ export interface TaskDeps {
   groupMembers(accountId: number, groupId: string): Promise<{ id: string; name: string }[]>;
   /** Nhóm đang theo dõi (để tìm theo tên). */
   trackedGroups(accountId: number): { group_id: string; name: string }[];
+  /** Khách trong Hộp thư khớp tên hoặc số điện thoại (số: qua hồ sơ Zalo, CRM). */
+  findCustomers(accountId: number, q: string): { threadId: string; name: string }[];
+  /** Tìm tài khoản Zalo theo số (có trần an toàn); số không có Zalo / ẩn tìm kiếm thì vắng. */
+  findByPhone(accountId: number, phones: string[]): Promise<Map<string, { uid: string; name: string }>>;
   /** Mã khung Cloud của tôi và admin của nick (không bao giờ nằm trong danh sách gửi). */
   excluded(accountId: number): string[];
   notify(accountId: number, text: string, threadId?: string): void;
@@ -125,6 +129,8 @@ export class TaskService {
     if (target.kind === "members") {
       if (!acc.isConnected()) throw new Error("Zalo của nick đang mất kết nối, chưa lấy được thành viên nhóm");
       raw = (await this.d.groupMembers(accountId, target.groupId)).map((m) => ({ threadId: m.id, name: m.name }));
+    } else if (target.kind === "people") {
+      raw = await this.resolvePeople(accountId, target.queries);
     } else if (target.kind === "label") {
       const labels = (await acc.labels()) as { text: string; conversations: string[] }[] | null;
       if (!labels) throw new Error("Zalo đang mất kết nối, chưa đọc được nhãn");
@@ -154,6 +160,35 @@ export class TaskService {
       else out.push({ threadId: r.threadId, threadType: "user", name: r.name || c?.name || "" });
     }
     return { recipients: out, skipped: [...counts].map(([reason, count]) => ({ reason, count })) };
+  }
+
+  /** Khách cụ thể: tên → Hộp thư (phải khớp đúng một người); số → Hộp thư / CRM, chưa có thì tìm Zalo theo số. */
+  private async resolvePeople(accountId: number, queries: string[]): Promise<{ threadId: string; name: string }[]> {
+    const out: { threadId: string; name: string }[] = [];
+    const phones: string[] = [];
+    const problems: string[] = [];
+    for (const q0 of queries.map((x) => x.trim()).filter(Boolean).slice(0, 50)) {
+      let digits = q0.replace(/\D/g, "");
+      const isPhone = digits.length >= 9 && digits.length <= 12 && digits.length >= q0.replace(/[\s.+()-]/g, "").length - 1;
+      if (isPhone && digits.startsWith("84")) digits = `0${digits.slice(2)}`;
+      if (isPhone && !digits.startsWith("0")) digits = `0${digits}`;
+      const hits = this.d.findCustomers(accountId, isPhone ? digits : q0);
+      if (hits.length === 1) out.push(hits[0]!);
+      else if (hits.length > 1) problems.push(`"${q0}" khớp ${hits.length} khách (${hits.slice(0, 5).map((h) => h.name || "?").join(", ")}), cần nói rõ hơn`);
+      else if (isPhone) phones.push(digits);
+      else problems.push(`không thấy khách "${q0}" trong Hộp thư`);
+    }
+    if (phones.length) {
+      const found = await this.d.findByPhone(accountId, phones);
+      for (const p of phones) {
+        const u = found.get(p);
+        if (u) out.push({ threadId: u.uid, name: u.name });
+        else problems.push(`số ${p} không tìm thấy trên Zalo (không có Zalo hoặc tắt cho tìm theo số)`);
+      }
+    }
+    if (problems.length && !out.length) throw new Error(problems.join("; "));
+    if (problems.length) this.d.log?.("Nhiệm vụ: một số khách không tìm được", { problems });
+    return out;
   }
 
   private filterThreads(accountId: number, acc: ReplierAccount, t: Extract<TaskTarget, { kind: "filter" }>, now: number): { threadId: string; name: string }[] {
@@ -438,6 +473,7 @@ export class TaskService {
     if (t.kind === "members") return `nhắn riêng từng thành viên nhóm "${t.name}"`;
     if (t.kind === "group") return `đăng một tin vào nhóm "${t.name}"`;
     if (t.kind === "label") return `khách có nhãn "${t.label}"`;
+    if (t.kind === "people") return t.queries.length === 1 ? `khách ${t.queries[0]}` : `${t.queries.length} khách: ${t.queries.slice(0, 5).join(", ")}${t.queries.length > 5 ? "…" : ""}`;
     return t.desc;
   }
 }
