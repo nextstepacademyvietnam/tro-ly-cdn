@@ -620,7 +620,9 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .tasks-head h2 { margin: 0 0 2px; }
 .tasks-head p { margin: 0; max-width: 62ch; }
 .task-list { display: grid; gap: 10px; }
-.task-row { text-align: left; display: grid; gap: 8px; width: 100%; cursor: pointer; border: 1px solid var(--border-strong); height: auto; font: inherit; color: inherit; }
+/* Thẻ là <button>: nút trong app mặc định căn giữa nội dung → phải trả về căn trái, giãn đủ ngang, chữ được xuống dòng. */
+.task-row { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; justify-items: stretch; align-content: start; gap: 8px; width: 100%; padding: 16px 20px; cursor: pointer; border: 1px solid var(--border-strong); height: auto; min-height: 0; font: inherit; color: inherit; white-space: normal; }
+.task-row .muted.small { overflow-wrap: anywhere; }
 .task-row:hover { border-color: color-mix(in srgb, var(--foreground) 20%, transparent); }
 .task-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .task-row-head h2 { margin: 0; }
