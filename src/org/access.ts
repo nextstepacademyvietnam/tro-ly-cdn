@@ -73,7 +73,7 @@ export function needFor(method: string, url: string): Need {
   if (path === "/api/status" || path === "/api/login" || path === "/api/setup" || path.startsWith("/api/auth/")) return "public";
   if (path === "/api/logout" || path === "/api/feedback" || path.startsWith("/api/feedback/")) return "any";
   if (MAY_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`))) return "may";
-  if (path === "/api/agent" || path.startsWith("/api/agent/")) return "quan_ly";
+  if (path === "/api/agent" || path.startsWith("/api/agent/") || path === "/api/tasks" || path.startsWith("/api/tasks/")) return "quan_ly";
   if (path === "/api/accounts") return m === "GET" ? "any" : "may";
   if (path.startsWith("/api/accounts/")) return "may";
   if (m === "GET" || m === "HEAD") return QUAN_TRI_READS.some((p) => path === p || path.startsWith(`${p}/`)) ? "quan_tri" : "xem";

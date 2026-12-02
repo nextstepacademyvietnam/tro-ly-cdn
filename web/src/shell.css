@@ -588,3 +588,51 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .agent-foot { display: flex; align-items: center; gap: 6px; margin: 0; }
 .agent-foot svg { width: 14px; height: 14px; flex: none; }
 @media (max-width: 640px) { .agent-msg { max-width: 100%; } }
+
+/* ---------- Nhiệm vụ (thẻ kế hoạch trong chat Trợ lý, trang Nhiệm vụ) ---------- */
+.seg button[aria-selected="true"] { background: var(--surface); color: var(--foreground); font-weight: 500; box-shadow: var(--shadow-segment-thumb); }
+.seg.small button { min-height: 28px; font-size: 13px; padding: 0 10px; }
+.task-card { border-top: 1px dashed var(--border-strong); padding-top: 10px; display: grid; gap: 10px; }
+.task-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-card-head svg { width: 18px; height: 18px; color: var(--primary-ink); }
+.task-facts { display: grid; gap: 4px; }
+.task-edit { display: grid; gap: 10px; }
+.task-sample { display: grid; gap: 4px; }
+.task-sample textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 14px; }
+.task-start { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.task-start input { height: 34px; }
+.task-card .row button svg, .tasks .row button svg { width: 15px; height: 15px; }
+.task-card .primary { display: inline-flex; align-items: center; gap: 6px; }
+.badge.task-st-cho_duyet { background: var(--warning-bg, #fff4d6); color: var(--warning, #8a5a00); }
+.badge.task-st-dang_chay { background: var(--success-bg, #e6f6ec); color: var(--success, #1b7a43); }
+.badge.task-st-tam_dung, .badge.task-st-huy { background: var(--secondary); color: var(--muted); }
+.badge.task-st-xong { background: var(--primary-light, var(--secondary)); color: var(--primary-ink); }
+.task-bar-wrap { display: grid; gap: 6px; }
+.task-bar { display: flex; height: 10px; border-radius: 999px; background: var(--secondary); overflow: hidden; }
+.task-bar span { height: 100%; transition: width 0.4s ease; }
+.task-bar .tb-replied { background: var(--success, #1b7a43); }
+.task-bar .tb-sent { background: color-mix(in srgb, var(--success, #1b7a43) 40%, var(--secondary)); }
+.task-bar .tb-failed { background: var(--error-strong, #c0262d); }
+.task-bar-legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--foreground); }
+.task-bar-legend .tb-need { color: var(--error-strong, #c0262d); font-weight: 600; }
+.tasks { display: grid; gap: 14px; max-width: 960px; margin: 0 auto; }
+.tasks-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.tasks-head h2 { margin: 0 0 2px; }
+.tasks-head p { margin: 0; max-width: 62ch; }
+.task-list { display: grid; gap: 10px; }
+.task-row { text-align: left; display: grid; gap: 8px; width: 100%; cursor: pointer; border: 1px solid var(--border-strong); height: auto; font: inherit; color: inherit; }
+.task-row:hover { border-color: color-mix(in srgb, var(--foreground) 20%, transparent); }
+.task-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.task-row-head h2 { margin: 0; }
+.task-back { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
+.task-back svg { width: 15px; height: 15px; }
+.task-samples { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; white-space: pre-wrap; }
+.table-wrap { overflow-x: auto; }
+.task-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.task-table th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 8px; border-bottom: 1px solid var(--border-strong); }
+.task-table td { padding: 8px; border-bottom: 1px solid var(--border-strong); vertical-align: top; }
+.task-table .badge { margin: 0 4px 4px 0; }
+.badge.rs-can_ban, .badge.flag-che, .badge.flag-khieu_nai { background: var(--error-bg, #fde8e8); color: var(--error-strong, #c0262d); }
+.badge.rs-da_tra_loi, .badge.flag-khen { background: var(--success-bg, #e6f6ec); color: var(--success, #1b7a43); }
+.badge.flag-muon_mua { background: var(--warning-bg, #fff4d6); color: var(--warning, #8a5a00); }
+.inline-ico { width: 15px; height: 15px; vertical-align: -2px; }

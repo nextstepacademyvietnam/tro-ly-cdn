@@ -3,7 +3,9 @@ import type { DB } from "../server/db.js";
 /** Thẻ đính kèm một tin của trợ lý (giao diện vẽ riêng). */
 export type AgentCard =
   /** Việc trợ lý đã làm ngay (gắn nhãn, thêm kiến thức…); undoable = còn hoàn tác được. */
-  { kind: "done"; items: string[]; undoable: boolean; undone?: boolean };
+  | { kind: "done"; items: string[]; undoable: boolean; undone?: boolean }
+  /** Một nhiệm vụ (kế hoạch chờ duyệt, tiến độ, báo cáo): giao diện đọc trạng thái mới nhất theo mã. */
+  | { kind: "task"; taskId: number };
 
 export interface AgentMessage {
   id: number;

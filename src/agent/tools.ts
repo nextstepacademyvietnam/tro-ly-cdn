@@ -4,8 +4,8 @@
  * Không thẻ nào gửi tin cho khách.
  */
 
-export const READ_TAGS = ["so_lieu", "tim_khach", "tom_tat_khach", "tim_tin", "insight", "nhom", "nhan", "viec_can_lam"] as const;
-export const WRITE_TAGS = ["tam_dung", "chay_lai", "cham_soc", "thong_tin", "hoi_dap", "gan_nhan", "nho", "quen", "luu_crm"] as const;
+export const READ_TAGS = ["so_lieu", "tim_khach", "tom_tat_khach", "tim_tin", "insight", "nhom", "nhan", "viec_can_lam", "tinh_cach", "goi_y_kien_thuc", "nhiem_vu"] as const;
+export const WRITE_TAGS = ["tam_dung", "chay_lai", "cham_soc", "thong_tin", "hoi_dap", "gan_nhan", "nho", "quen", "luu_crm", "sua_tinh_cach", "nhan_goi_y", "lap_nhiem_vu", "duyet_nhiem_vu", "tam_dung_nhiem_vu", "chay_tiep_nhiem_vu", "ket_thuc_nhiem_vu", "huy_nhiem_vu"] as const;
 export type ReadTag = (typeof READ_TAGS)[number];
 export type WriteTag = (typeof WRITE_TAGS)[number];
 
@@ -61,6 +61,9 @@ export function toolGuide(multiNick: boolean): string {
     `<nhom${nick}/> các nhóm Zalo đang theo dõi, số thành viên, vào / rời 7 ngày qua`,
     `<nhan${nick}/> các nhãn Zalo và số khách mỗi nhãn`,
     `<viec_can_lam${nick}/> khách đang chờ người thật, nháp chờ duyệt, khách chờ trả lời lâu`,
+    `<tinh_cach${nick} ma="MÃ TÍNH CÁCH"/> đọc đủ một tính cách: tầng 1 (vai trò, mục tiêu, giọng, được / không được làm, khi nào chuyển chủ), tầng 2 (hỏi đáp, tài liệu), tầng 3 (thông tin có hạn)`,
+    `<goi_y_kien_thuc${nick} ngay="30"/> chỗ bot còn thiếu: câu khách hay hỏi (Insight) đối chiếu với hỏi đáp đã có, gợi ý hỏi đáp app tự học từ cách chủ trả lời (chờ duyệt)`,
+    `<nhiem_vu ma="MÃ NHIỆM VỤ"/> chi tiết một nhiệm vụ: tiến độ, ai đã trả lời, khách nói gì, ai cần chủ`,
     multiNick ? "Bỏ nick ở công cụ đọc thì app đọc mọi nick." : null,
     "",
     "## Công cụ ghi (làm ngay, chủ hoàn tác được; chỉ dùng khi chủ yêu cầu rõ)",
@@ -70,6 +73,19 @@ export function toolGuide(multiNick: boolean): string {
     `<cham_soc${nick} ma="MÃ TÍNH CÁCH" bat="1"/> bật (bat="0" tắt) chăm sóc chủ động`,
     `<tam_dung${nick}/> tạm dừng trợ lý trả lời khách | <chay_lai${nick}/> cho chạy lại`,
     `<luu_crm${nick} khach="tên hoặc số điện thoại" bang="tên bảng CRM" ten="họ tên" sdt="số điện thoại">ghi chú</luu_crm> lưu khách vào CRM`,
+    `<sua_tinh_cach${nick} ma="MÃ TÍNH CÁCH" muc="who|goal|voice|can|cannot|handoff|notes" cach="them">nội dung</sua_tinh_cach> sửa tầng 1: who = trợ lý là ai, goal = mục tiêu, voice = giọng và xưng hô, can = được làm, cannot = không được làm, handoff = khi nào chuyển chủ, notes = ghi chú; cach="them" thêm dòng (mặc định), cach="thay" viết lại cả mục`,
+    `<nhan_goi_y${nick} ma="MÃ TÍNH CÁCH" goi_y="MÃ GỢI Ý"/> nhận một gợi ý hỏi đáp app tự học (đưa vào tầng 2)`,
+    "",
+    "## Nhiệm vụ gửi tin (chủ giao việc nhắn hỏi thăm / hỏi cảm nhận / giới thiệu sản phẩm cho một nhóm khách)",
+    `<lap_nhiem_vu${nick} ten="tên ngắn" muc_tieu="hoi_tham|feedback|gioi_thieu|khac" gui_toi="thanh_vien|nhom|nhan|loc" nhom="tên nhóm Zalo" nhan="tên nhãn" loc="tu_khoa|im_lang|cho_tra_loi" tu_khoa="từ khoá" ngay="30" bat_dau="YYYY-MM-DD HH:MM" luot="3" cho="3" ma="MÃ TÍNH CÁCH"><mo_ta>mục tiêu chi tiết và cách trò chuyện tiếp khi khách trả lời</mo_ta><mau>tin mẫu 1</mau><mau>tin mẫu 2</mau></lap_nhiem_vu>`,
+    "  gui_toi: thanh_vien = nhắn riêng từng thành viên một nhóm (cần nhom); nhom = đăng một tin vào nhóm (cần nhom); nhan = khách có một nhãn Zalo (cần nhan); loc = khách lọc theo điều kiện (loc=tu_khoa: khách từng nhắc từ khoá trong N ngày; loc=im_lang: khách im lặng quá N ngày; loc=cho_tra_loi: khách đang chờ trả lời).",
+    "  Tin mẫu: 2–3 mẫu khác nhau (người nhận lần lượt nhận từng mẫu), tự nhiên, ngắn, đúng giọng tính cách, dùng {tên} và {xưng hô} (VD \"Dạ chào {xưng hô} {tên}…\"); tin đăng nhóm thì một mẫu, không dùng {tên}.",
+    "  bat_dau để trống = chạy ngay khi chủ duyệt. luot = số lượt trợ lý trả lời tiếp mỗi khách (mặc định 3), cho = số ngày chờ phản hồi trước khi tổng kết (mặc định 3).",
+    "  Lập xong app tự chọn người nhận và hiện kế hoạch cho chủ duyệt. KHÔNG có gì được gửi trước khi chủ duyệt.",
+    "<duyet_nhiem_vu ma=\"MÃ\"/> chỉ khi chủ vừa nói rõ duyệt / chạy đi cho một kế hoạch đang chờ duyệt | <huy_nhiem_vu ma=\"MÃ\"/> bỏ kế hoạch chưa chạy",
+    "<tam_dung_nhiem_vu ma=\"MÃ\"/> | <chay_tiep_nhiem_vu ma=\"MÃ\"/> | <ket_thuc_nhiem_vu ma=\"MÃ\"/> dừng gửi, tổng kết ngay",
+    "Chủ muốn sửa kế hoạch (đổi tin mẫu, giờ chạy, đối tượng): huỷ kế hoạch cũ và lập kế hoạch mới.",
+    "",
     "<nho>điều cần nhớ lâu dài</nho> khi chủ dặn nhớ (cách xưng hô, sở thích báo cáo, sự thật về sản phẩm, quy định) | <quen ma=\"MÃ NHỚ\"/> xoá một điều đã nhớ",
   ]
     .filter((l) => l !== null)

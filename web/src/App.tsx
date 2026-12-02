@@ -24,6 +24,7 @@ import {
   UserRound,
   Lightbulb,
   UsersRound,
+  ListChecks,
 } from "lucide-react";
 import { type Account, LEVEL_LABEL, type Notice, api, can, prefs, setCurrentAccount, setCurrentPerms } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
@@ -41,6 +42,7 @@ import { ChannelsPage } from "./pages/mkt/ChannelsPage";
 import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
 import { InsightPage } from "./pages/InsightPage";
 import { AgentPage } from "./pages/AgentPage";
+import { TasksPage } from "./pages/TasksPage";
 import "./mkt.css";
 import "./care.css";
 
@@ -51,13 +53,14 @@ type Status = {
   version?: string;
   features?: { mkt?: boolean };
 };
-export type Page = "homnay" | "troly" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
+export type Page = "homnay" | "troly" | "nhiemvu" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
 
 const TITLES: Record<Page, string> = {
   homnay: "Hôm nay",
   troly: "Trợ lý",
+  nhiemvu: "Nhiệm vụ",
   hop: "Hộp thư",
   schedules: "Lịch gửi",
   groups: "Nhóm Zalo",
@@ -184,6 +187,7 @@ export function App() {
     setPage(p);
     setMenuOpen(false);
   };
+  const [openTask, setOpenTask] = useState<number | null>(null);
   const goInbox = (m: InboxMode, threadId?: string) => {
     prefs.set("inbox", m);
     setInboxMode(m);
@@ -220,7 +224,7 @@ export function App() {
   const pagePerm: Partial<Record<Page, Parameters<typeof can>[0]>> = { schedules: "lich_gui", groups: "lich_gui", profiles: "tinh_cach", insight: "so_lieu" };
   // Trợ lý nhân sự: chủ máy, chủ công ty, quản lý.
   const manager = isOwner || status?.user?.role === "owner" || status?.user?.role === "manager";
-  const allowed = (p: Page) => (p === "troly" ? manager : isOwner || !pagePerm[p] || can(pagePerm[p]!));
+  const allowed = (p: Page) => (p === "troly" || p === "nhiemvu" ? manager : isOwner || !pagePerm[p] || can(pagePerm[p]!));
   if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
@@ -306,6 +310,7 @@ export function App() {
           </Popover>
           {nav("homnay", House, current?.needsAction)}
           {allowed("troly") && nav("troly", Bot)}
+          {allowed("nhiemvu") && nav("nhiemvu", ListChecks)}
           {nav("hop", MessagesSquare, current?.unreadConversations)}
           {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
           {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
@@ -427,7 +432,19 @@ export function App() {
             )}
             {page === "troly" && (
               <div className="page">
-                <AgentPage onNeedEngine={() => goSettings("models")} />
+                <AgentPage onNeedEngine={() => goSettings("models")} onOpenTask={(id) => (setOpenTask(id), go("nhiemvu"))} />
+              </div>
+            )}
+            {page === "nhiemvu" && (
+              <div className="page">
+                <TasksPage
+                  openId={openTask}
+                  onAsk={() => (setOpenTask(null), go("troly"))}
+                  onOpenThread={(acc, threadId) => {
+                    if (acc !== accountId) chooseAccount(acc);
+                    goInbox("all", threadId);
+                  }}
+                />
               </div>
             )}
             {page === "insight" && (

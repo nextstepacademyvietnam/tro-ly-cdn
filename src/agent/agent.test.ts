@@ -120,3 +120,66 @@ describe("phân quyền trang Trợ lý", () => {
     expect(decideAccess({ owner: true, role: "", levels: new Map() }, "quan_ly", 1)).toEqual({ ok: true });
   });
 });
+
+describe("Trợ lý lập và duyệt nhiệm vụ", () => {
+  function withTasks(replies: string[]) {
+    const t = setup(replies);
+    const made: unknown[] = [];
+    let status = "cho_duyet";
+    let createdAt = 0;
+    const task = () => ({ id: 7, accountId: 1, title: "Hỏi cảm nhận", goal: "feedback", brief: "", target: { kind: "label", label: "Đã mua" }, samples: ["Chào {tên}"], maxTurns: 3, replyDays: 3, startAt: 0, status, skipped: [], createdAt, report: "", finishedAt: 0 });
+    const fake = {
+      findGroup: () => null,
+      draft: async (input: unknown) => (made.push(input), (createdAt = Date.now()), task()),
+      approve: () => ((status = "dang_chay"), task()),
+      cancel: () => ((status = "huy"), task()),
+      store: { get: () => task(), list: () => (made.length ? [task()] : []), progress: () => ({ total: 12, sent: 0, replied: 0, needYou: 0, failed: 0, skipped: 0 }), recipients: () => [] },
+    };
+    (t.agent as unknown as { d: { tasks: unknown } }).d.tasks = fake;
+    return { ...t, made, status: () => status, setCreated: (v: number) => (createdAt = v) };
+  }
+
+  it("lập kế hoạch: tạo nhiệm vụ chờ duyệt kèm thẻ, không tự duyệt trong cùng lượt", async () => {
+    const t = withTasks([
+      'Dạ em lập kế hoạch rồi ạ.<lap_nhiem_vu ten="Hỏi cảm nhận" muc_tieu="feedback" gui_toi="nhan" nhan="Đã mua"><mo_ta>Hỏi cảm nhận</mo_ta><mau>Chào {tên}</mau><mau>Dạ {tên} ơi</mau></lap_nhiem_vu><duyet_nhiem_vu ma="7"/>',
+    ]);
+    const r = await t.agent.chat(input("duyệt luôn kế hoạch hỏi cảm nhận khách đã mua"));
+    expect(t.made).toEqual([expect.objectContaining({ target: { kind: "label", label: "Đã mua" }, samples: ["Chào {tên}", "Dạ {tên} ơi"], goal: "feedback" })]);
+    expect(t.status()).toBe("cho_duyet");
+    const msg = t.store.get(r.messageId)!;
+    expect(msg.cards).toContainEqual({ kind: "task", taskId: 7 });
+    expect(JSON.stringify(msg.cards)).toMatch(/xem kế hoạch trước/);
+  });
+
+  it("duyệt chỉ khi chủ nói rõ, với kế hoạch có từ trước", async () => {
+    const t = withTasks(['<duyet_nhiem_vu ma="7"/>Dạ.', '<duyet_nhiem_vu ma="7"/>Dạ em chạy ạ.']);
+    t.made.push({});
+    t.setCreated(Date.now() - 60_000);
+    await t.agent.chat(input("kế hoạch thế nào em"));
+    expect(t.status()).toBe("cho_duyet");
+    await t.agent.chat(input("ok duyệt đi em"));
+    expect(t.status()).toBe("dang_chay");
+  });
+});
+
+describe("Trợ lý đọc và sửa tính cách", () => {
+  it("đọc đủ 3 tầng; sửa tầng 1 có hoàn tác", async () => {
+    const { ProfileStore } = await import("../core/profiles.js");
+    const t = setup(['<tinh_cach ma="1"/>', 'Dạ em thêm vào tầng 1 rồi ạ.<sua_tinh_cach ma="1" muc="cannot">Không hứa giảm giá</sua_tinh_cach>']);
+    const db = (t.store as unknown as { db: import("../server/db.js").DB }).db;
+    const profiles = new ProfileStore(db);
+    profiles.update(1, { name: "CSKH", tag: "Bot CSKH", identity: { who: "Bạn là Mai", cannot: "Không hứa doanh số" }, sendMode: "draft", applies: "both", priority: 1 });
+    profiles.saveFaq(1, { question: "Học online không?", answer: "Có, qua Zoom" });
+    profiles.saveNote(1, { text: "Giảm 30% tới 30/12", expiresOn: "2026-12-30" });
+    const d = (t.agent as unknown as { d: Record<string, unknown> }).d;
+    d.profiles = profiles;
+    const r = await t.agent.chat(input("thêm cho bot: không được hứa giảm giá"));
+    const sys = t.fe.calls[1]!.messages.at(-1)!.content;
+    expect(sys).toContain("cannot (Không được làm): Không hứa doanh số");
+    expect(sys).toContain("H: Học online không? | Đ: Có, qua Zoom");
+    expect(sys).toContain("Giảm 30% tới 30/12 (tới 2026-12-30)");
+    expect(profiles.get(1)!.identity.cannot).toBe("Không hứa doanh số\nKhông hứa giảm giá");
+    await t.agent.undoMessage("may", r.messageId);
+    expect(profiles.get(1)!.identity.cannot).toBe("Không hứa doanh số");
+  });
+});

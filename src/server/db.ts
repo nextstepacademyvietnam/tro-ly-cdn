@@ -594,6 +594,45 @@ const MIGRATIONS: string[] = [
      source TEXT NOT NULL DEFAULT '',
      created_at INTEGER NOT NULL
    );`,
+  // v28: Nhiệm vụ — chủ giao cho Trợ lý (nhắn hỏi thăm / hỏi cảm nhận / giới thiệu sản phẩm tới một nhóm khách), duyệt rồi chạy.
+  `CREATE TABLE tasks (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     who TEXT NOT NULL DEFAULT 'may',
+     title TEXT NOT NULL,
+     goal TEXT NOT NULL DEFAULT 'khac',
+     brief TEXT NOT NULL DEFAULT '',
+     target TEXT NOT NULL DEFAULT '{}',
+     samples TEXT NOT NULL DEFAULT '[]',
+     max_turns INTEGER NOT NULL DEFAULT 3,
+     reply_days INTEGER NOT NULL DEFAULT 3,
+     profile_id INTEGER,
+     start_at INTEGER NOT NULL DEFAULT 0,
+     status TEXT NOT NULL DEFAULT 'cho_duyet' CHECK (status IN ('cho_duyet', 'dang_chay', 'tam_dung', 'xong', 'huy')),
+     skipped TEXT NOT NULL DEFAULT '[]',
+     report TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL,
+     approved_at INTEGER NOT NULL DEFAULT 0,
+     finished_at INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE task_recipients (
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     thread_type TEXT NOT NULL DEFAULT 'user',
+     name TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL DEFAULT 'cho_gui' CHECK (status IN ('cho_gui', 'da_gui', 'loi', 'bo_qua', 'da_tra_loi', 'can_ban', 'xong')),
+     text TEXT NOT NULL DEFAULT '',
+     error TEXT NOT NULL DEFAULT '',
+     sent_at INTEGER NOT NULL DEFAULT 0,
+     replied_at INTEGER NOT NULL DEFAULT 0,
+     summarized_at INTEGER NOT NULL DEFAULT 0,
+     outcome TEXT NOT NULL DEFAULT '',
+     flag TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (task_id, thread_id)
+   );
+   CREATE INDEX task_recipients_thread ON task_recipients (account_id, thread_id, status);
+   CREATE INDEX task_recipients_queue ON task_recipients (account_id, status);`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

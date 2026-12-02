@@ -2,8 +2,9 @@ import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, use
 import { Bot, Brain, Check, LoaderCircle, Send, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
 import { timeAndDay } from "../ui";
+import { TaskCard } from "./TasksPage";
 
-type Card = { kind: "done"; items: string[]; undoable: boolean; undone?: boolean };
+type Card = { kind: "done"; items: string[]; undoable: boolean; undone?: boolean } | { kind: "task"; taskId: number };
 interface Msg {
   id: number;
   role: "chu" | "tro_ly";
@@ -28,6 +29,8 @@ interface AgentState {
 /** Gợi ý câu lệnh cho người mới (bấm là gửi). */
 const SUGGESTIONS = [
   "Hôm nay thế nào em?",
+  "Nhắn từng người trong nhóm … hỏi cảm nhận về buổi học vừa rồi",
+  "Bot còn thiếu kiến thức gì, em đề xuất giúp chị",
   "Có khách nào đang chờ chị không?",
   "Tuần này khách hay hỏi gì nhất?",
   "Tìm các khách hỏi giá trong 7 ngày qua",
@@ -38,7 +41,7 @@ const SUGGESTIONS = [
  * Trang Trợ lý: trò chuyện với trợ lý nhân sự. Hỏi số liệu, khách, tin nhắn; giao việc nhỏ (gắn nhãn, thêm kiến thức,
  * lưu CRM, ghi nhớ). Cùng cuộc trò chuyện với lệnh qua Zalo (Cloud của tôi).
  */
-export function AgentPage({ onNeedEngine }: { onNeedEngine: () => void }) {
+export function AgentPage({ onNeedEngine, onOpenTask }: { onNeedEngine: () => void; onOpenTask: (id: number) => void }) {
   const [state, setState] = useState<AgentState | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -122,7 +125,7 @@ export function AgentPage({ onNeedEngine }: { onNeedEngine: () => void }) {
       <div className="agent-head">
         <div>
           <h2>Trợ lý</h2>
-          <p className="muted small">Hỏi số liệu, khách, tin nhắn; nhờ gắn nhãn, thêm kiến thức, lưu CRM. Nhắn từ Zalo (Cloud của tôi, mở đầu bằng "bot") cũng vào đây.</p>
+          <p className="muted small">Hỏi số liệu, khách, tin nhắn; giao việc nhắn cho một nhóm khách (trợ lý lập kế hoạch, bạn duyệt rồi chạy); dạy thêm kiến thức cho bot. Nhắn từ Zalo (Cloud của tôi, mở đầu bằng "bot") cũng vào đây.</p>
         </div>
         <div className="row">
           <button type="button" className="small-btn" aria-expanded={showMemory} onClick={() => setShowMemory((v) => !v)}>
@@ -190,6 +193,8 @@ export function AgentPage({ onNeedEngine }: { onNeedEngine: () => void }) {
                       </button>
                     ) : null}
                   </div>
+                ) : c.kind === "task" ? (
+                  <TaskCard key={i} taskId={c.taskId} onOpen={onOpenTask} />
                 ) : null,
               )}
             </div>
@@ -233,7 +238,7 @@ export function AgentPage({ onNeedEngine }: { onNeedEngine: () => void }) {
         </button>
       </form>
       <p className="muted small agent-foot">
-        <Check aria-hidden /> Trợ lý không tự nhắn cho khách. Việc nó làm (gắn nhãn, thêm kiến thức…) đều hiện ở đây và hoàn tác được.
+        <Check aria-hidden /> Trợ lý chỉ nhắn khách khi bạn duyệt một kế hoạch. Việc nó làm (gắn nhãn, thêm kiến thức…) đều hiện ở đây và hoàn tác được.
       </p>
     </div>
   );

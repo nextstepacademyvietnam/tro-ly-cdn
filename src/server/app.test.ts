@@ -93,7 +93,9 @@ describe("tiện ích", () => {
     const box = new SecretBox(crypto.randomBytes(32));
     const sealed = box.encrypt("bí mật");
     expect(box.decrypt(sealed)).toBe("bí mật");
-    const tampered = sealed.slice(0, -2) + (sealed.endsWith("A") ? "B" : "A") + sealed.slice(-1);
+    // Đổi một ký tự giữa chuỗi sang ký tự chắc chắn khác (trước đây đôi khi "đổi" thành đúng ký tự cũ → test hỏng ngẫu nhiên).
+    const i = Math.floor(sealed.length / 2);
+    const tampered = sealed.slice(0, i) + (sealed[i] === "A" ? "B" : "A") + sealed.slice(i + 1);
     expect(() => box.decrypt(tampered)).toThrow();
   });
 

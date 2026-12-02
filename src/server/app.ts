@@ -26,6 +26,9 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { Agent } from "../agent/brain.js";
 import { AgentStore } from "../agent/store.js";
 import { registerAgentRoutes } from "./routes/agent.js";
+import { TaskService } from "../tasks/service.js";
+import { TaskStore } from "../tasks/store.js";
+import { registerTaskRoutes } from "./routes/tasks.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
 import { Tunnel } from "../org/tunnel.js";
@@ -612,6 +615,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------- Trợ lý nhân sự: trò chuyện, hỏi số liệu, giao việc nhỏ (trang Trợ lý + Zalo Cloud của tôi) ----------
   const agentStore = new AgentStore(deps.db);
+  // Nhiệm vụ: Trợ lý lập kế hoạch gửi tin, chủ duyệt, gửi qua hàng chờ an toàn của lịch gửi, khách trả lời thì trò chuyện theo mục tiêu.
+  const accountName = (id: number) => accounts.row(id)?.name ?? `Nick ${id}`;
+  const tasks = new TaskService({
+    db: deps.db,
+    store: new TaskStore(deps.db),
+    profiles,
+    account: (id) => accounts.replierAccount(id),
+    accountName,
+    groupMembers: (id, groupId) => accounts.groupMembers(id, groupId),
+    trackedGroups: (id) => groups.tracked(id),
+    excluded: (id) => [admins.cloudThread(id), ...admins.ids(id)].filter(Boolean),
+    notify: (id, text, threadId) => assistant.notify(id, "task", text, threadId),
+    alert: (id, text) => ownerAlerts.alert(id, text),
+    agentNote: (who, text, taskId) => void agentStore.add({ who, role: "tro_ly", text, cards: [{ kind: "task", taskId }] }),
+    engine: engineOrNull,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  schedules.runner.tasks = tasks;
+  replier.tasks = tasks as never;
+  tasks.start();
+  app.addHook("onClose", async () => tasks.stop());
+  registerTaskRoutes(app, { tasks, accountIds: () => accounts.list().map((a) => a.id), accountName });
   const agent = new Agent({
     db: deps.db,
     store: agentStore,
@@ -625,6 +650,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     customerBrief: (id, threadId) => adminCustomerBrief(id, threadId),
     crm: () => crm,
     engine: engineOrNull,
+    tasks,
+    faqSuggestions: (profileId) => assist.pendingSuggestions(profileId),
+    acceptSuggestion: (profileId, id) => void assist.decideSuggestion(profileId, id, true),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });
   adminCommands.agent = agent;
