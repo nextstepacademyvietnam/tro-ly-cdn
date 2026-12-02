@@ -44,11 +44,14 @@ export interface ZaloStatus {
 
 export interface ZaloChannelEvents {
   status: [ZaloStatus];
-  inbound: [InboundEvent, { sentByApp: boolean }];
+  /** backfill: tin lấy bù sau khi mất kết nối (không phải tin vừa tới). */
+  inbound: [InboundEvent, { sentByApp: boolean; backfill?: boolean }];
   typing: [{ threadId: string; senderId: string }];
   birthday: [{ userId: string; displayName: string }];
   /** Thành viên vào / rời / bị mời ra / bị chặn khỏi một nhóm. */
   group: [GroupChange];
+  /** Zalo trả tin lấy bù sau khi nối lại: bao nhiêu tin, giữ bao nhiêu (để ghi nhật ký). */
+  backfill: [{ type: ThreadType; received: number; kept: number; after?: string }];
 }
 
 export interface GroupDetail {
@@ -81,6 +84,11 @@ export class ZaloChannel extends EventEmitter<ZaloChannelEvents> {
   private labelsCache: { at: number; data: unknown } | null = null;
   /** Tự nối lại khi mất kết nối (rớt mạng, máy ngủ): thư viện Zalo chỉ tự thử lại với vài mã đóng của máy chủ. */
   private reconnectTimer: NodeJS.Timeout | null = null;
+  /**
+   * Tin cuối cùng app đã lưu theo loại hội thoại (service gắn vào, đọc từ hộp thư). Mỗi lần nối Zalo, app xin Zalo các
+   * tin sau mốc này để lấy bù tin nhắn lúc mất kết nối / máy tắt.
+   */
+  lastSeen?: (type: ThreadType) => { msgId: string; at: number } | null;
   private reconnectAttempt = 0;
   private stopped = false;
 
@@ -222,8 +230,9 @@ export class ZaloChannel extends EventEmitter<ZaloChannelEvents> {
       /* tên chỉ để hiển thị */
     }
 
-    api.listener.on("message", (raw) => {
+    const handle = (raw: Parameters<typeof normalizeMessage>[0] & { threadId?: unknown; type?: unknown }, backfill: boolean) => {
       if (birthdayNotice(raw as never)) {
+        if (backfill) return;
         const notice = birthdayNotice(raw as never)!;
         const type = String((raw as { type?: unknown }).type ?? "");
         if (type !== "1" && raw.threadId !== ownId) this.emit("birthday", { userId: String(raw.threadId), displayName: notice.displayName });
@@ -232,6 +241,10 @@ export class ZaloChannel extends EventEmitter<ZaloChannelEvents> {
       if (isFriendAcceptanceNotice(raw as never)) return;
       const event = canonicalizeSelfThread(normalizeMessage(raw as never), ownId);
       if (!event.threadId) return;
+      if (backfill) {
+        this.emit("inbound", event, { sentByApp: event.isSelf && this.sentIds.has(event.messageId), backfill: true });
+        return;
+      }
       const byApp = () => event.isSelf && (this.sentIds.has(event.messageId) || this.sentTextRecently(event.threadId, event.text));
       // Zalo có thể báo lại tin app vừa gửi TRƯỚC khi lệnh gửi trả về mã tin (từng gặp: tin chào riêng bị ghi là
       // chủ tự gõ, trợ lý im 30 phút vì "chủ vừa nhắn tay"). Còn lệnh gửi đang chạy ở hội thoại này thì chờ xong mới xét.
@@ -240,6 +253,34 @@ export class ZaloChannel extends EventEmitter<ZaloChannelEvents> {
         return;
       }
       this.emit("inbound", event, { sentByApp: byApp() });
+    };
+    api.listener.on("message", (raw) => handle(raw as never, false));
+    // Lấy bù tin lúc mất kết nối: mỗi lần kết nối Zalo mở (có khoá giải mã mới), xin các tin sau tin cuối app đã lưu.
+    // Trước đây app chỉ nghe tin mới từ lúc nối lại nên tin khách nhắn lúc mạng rớt / máy tắt không vào hộp thư.
+    const since: Partial<Record<ThreadType, number>> = {};
+    api.listener.on("cipher_key", () => {
+      setTimeout(() => {
+        for (const type of ["user", "group"] as const) {
+          const last = this.lastSeen?.(type) ?? null;
+          since[type] = last?.at ?? 0;
+          this.emit("backfill", { type, received: -1, kept: 0, after: last?.msgId ?? "" });
+          try {
+            api.listener.requestOldMessages(type === "user" ? ZThreadType.User : ZThreadType.Group, last?.msgId ?? null);
+          } catch {
+            /* kết nối vừa đóng: lần mở sau xin lại */
+          }
+        }
+      }, 1_500).unref?.();
+    });
+    api.listener.on("old_messages", (msgs, ztype) => {
+      const type: ThreadType = ztype === ZThreadType.Group ? "group" : "user";
+      // Chỉ nhận tin mới hơn tin cuối đã lưu (trừ 1 phút cho lệch giờ): không kéo lịch sử cũ trước khi cài app vào hộp thư.
+      const after = (since[type] ?? 0) - 60_000;
+      const fresh = (msgs as unknown as { data?: { ts?: unknown } }[])
+        .filter((m) => Number(m.data?.ts ?? 0) > after)
+        .sort((a, b) => Number(a.data?.ts ?? 0) - Number(b.data?.ts ?? 0));
+      this.emit("backfill", { type, received: msgs.length, kept: fresh.length });
+      for (const m of fresh) handle(m as never, true);
     });
     api.listener.on("group_event", (raw) => {
       const change = normalizeGroupEvent(raw);

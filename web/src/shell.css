@@ -541,7 +541,9 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 @media (max-width: 860px) { .dash { grid-template-columns: minmax(0, 1fr); } .dash-bar-row { grid-template-columns: 100px minmax(0, 1fr) 32px; } }
 
 /* ----- Doanh nghiệp: nhân viên đăng nhập bằng email công ty ----- */
-.auth-org { justify-self: stretch; font-size: 13px; }
+/* Nút đăng nhập bằng email công ty: tên công ty dài thì xuống dòng, không kéo cả khung rộng ra. */
+.auth { grid-template-columns: minmax(0, 1fr); }
+.auth-org { justify-self: stretch; font-size: 13px; white-space: normal; height: auto; min-height: 38px; padding: 8px 12px; line-height: 1.4; text-align: center; }
 .ws-badge { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--primary-light); color: var(--primary-ink); font-size: 11px; font-weight: 500; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .org-nicks { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; background: var(--background); }
 .org-nicks p { margin: 0; line-height: 1.5; }

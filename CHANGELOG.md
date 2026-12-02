@@ -9,6 +9,11 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Sửa
+- **Tin nhắn lúc mất kết nối không vào hộp thư**: mạng rớt, máy ngủ hay app tắt rồi bật lại, trước đây tin khách nhắn trong khoảng đó bị mất khỏi app. Giờ mỗi lần nối Zalo, app xin Zalo gửi bù các tin sau tin cuối cùng đã lưu (cả chat riêng lẫn nhóm), đúng giờ khách gửi. Tin bù còn mới (trong 10 phút) trợ lý trả lời như thường; tin cũ hơn chỉ hiện ở Hộp thư để bạn xử lý, tránh trợ lý trả lời khách sau vài tiếng.
+- **Cập nhật xong bị kẹt ở hộp "Phiên bản"** không đóng được: trang không tự tải lại khi bản mới đã chạy. Giờ trang tự tải lại ngay khi bản mới lên (chậm nhất sau 3 phút). Lưu ý: lần cập nhật lên bản này vẫn chạy trang cũ, nếu kẹt thì tải lại trang (F5).
+- **Màn đăng nhập bị tràn** khi có nút đăng nhập bằng email công ty (tên công ty dài): nút tự xuống dòng, khung không bị kéo rộng.
+
 ## [0.5.0] - 2026-12-01
 
 ### Mới

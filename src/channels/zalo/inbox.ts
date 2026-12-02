@@ -53,6 +53,19 @@ export interface MessageRow {
 export class Inbox {
   constructor(private readonly db: DB, readonly accountId: number) {}
 
+  /** Tin cuối cùng đã lưu (có mã tin Zalo) của một loại hội thoại: mốc để xin Zalo gửi bù tin lúc mất kết nối. */
+  lastSeen(type: ThreadType): { msgId: string; at: number } | null {
+    const row = this.db
+      .prepare(
+        `SELECT m.zalo_msg_id AS msgId, m.created_at AS at FROM messages m
+         JOIN conversations c ON c.account_id = m.account_id AND c.thread_id = m.thread_id
+         WHERE m.account_id = ? AND c.thread_type = ? AND m.zalo_msg_id IS NOT NULL AND m.zalo_msg_id <> ''
+         ORDER BY m.created_at DESC LIMIT 1`,
+      )
+      .get(this.accountId, type) as { msgId: string; at: number } | undefined;
+    return row ?? null;
+  }
+
   private touchConversation(threadId: string, type: ThreadType, preview: string, at: number, unreadDelta: number, name?: string) {
     this.db
       .prepare(
