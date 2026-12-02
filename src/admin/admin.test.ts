@@ -180,3 +180,22 @@ describe("báo cáo định kỳ", () => {
     expect(t.sent[0]!.text).toContain("7 ngày qua");
   });
 });
+
+describe("lệnh Zalo đi vào Trợ lý nhân sự", () => {
+  it("có Trợ lý thì Cloud của tôi hỏi Trợ lý (thấy mọi nick); admin khác chỉ thấy nick này; hoàn tác vẫn chạy", async () => {
+    const t = setup();
+    const calls: { text: string; allAccounts: boolean; author: string }[] = [];
+    let undone = false;
+    t.cmds.agent = {
+      chatFromZalo: async (i) => (calls.push({ text: i.text, allAccounts: i.allAccounts, author: i.author }), { text: "Dạ em làm rồi", undo: [{ what: "gắn nhãn", run: () => void (undone = true) }] }),
+    };
+    await t.say("me", "bot hôm nay thế nào", { self: true });
+    expect(calls).toEqual([{ text: "hôm nay thế nào", allAccounts: true, author: "chị Thảo" }]);
+    expect(t.sent.at(-1)!.text).toMatch(/^Dạ em làm rồi\n\(Gõ "hoàn tác"/);
+    await t.say("me", "bot hoàn tác", { self: true });
+    expect(undone).toBe(true);
+    t.admins.add(1, "coach", "Coach Duy");
+    await t.say("coach", "tuần này khách hỏi gì");
+    expect(calls.at(-1)).toMatchObject({ text: "tuần này khách hỏi gì", allAccounts: false });
+  });
+});

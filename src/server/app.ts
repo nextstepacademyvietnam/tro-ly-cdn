@@ -23,6 +23,9 @@ import { OwnerAlerts } from "./ownerAlerts.js";
 import { AdminCommands, AdminStore } from "../admin/commands.js";
 import { Reports } from "../admin/reports.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { Agent } from "../agent/brain.js";
+import { AgentStore } from "../agent/store.js";
+import { registerAgentRoutes } from "./routes/agent.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
 import { Tunnel } from "../org/tunnel.js";
@@ -171,6 +174,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           orgName: req.user.org ? (org.info()?.orgName ?? "") : "",
           // Chủ máy: mật khẩu máy, hoặc email của người đã nối máy vào công ty.
           owner: !req.user.org || (orgLogin?.isDeviceOwner(req.user.org.userId) ?? false),
+          // Vai trong công ty (owner / manager / sales; "" khi đăng nhập bằng mật khẩu máy).
+          role: req.access?.role ?? "",
         }
       : null,
     // Màn đăng nhập hiện thêm "Đăng nhập bằng email công ty" khi máy đã nối công ty.
@@ -578,7 +583,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       for (const r of deps.db.prepare("SELECT uid FROM crm_zalo WHERE account_id = ? AND phone_hash = ? AND uid <> ''").all(id, hashPhone(p)) as { uid: string }[]) out.add(r.uid);
       return [...out];
     },
-    customerBrief: (id, threadId) => {
+    customerBrief: (id, threadId) => adminCustomerBrief(id, threadId),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  /** Tóm tắt một khách (hồ sơ chăm sóc, CRM, tin gần đây) cho lệnh Zalo và Trợ lý nhân sự. */
+  function adminCustomerBrief(id: number, threadId: string): string {
       const svc = accounts.get(id);
       const conv = svc.inbox.conversation(threadId);
       const p = careStore.get(id, threadId);
@@ -597,11 +606,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ]
         .filter(Boolean)
         .join("\n");
-    },
-    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
-  });
+  }
   replier.admin = adminCommands;
   registerAdminRoutes(app, { accounts, admins, reports });
+
+  // ---------- Trợ lý nhân sự: trò chuyện, hỏi số liệu, giao việc nhỏ (trang Trợ lý + Zalo Cloud của tôi) ----------
+  const agentStore = new AgentStore(deps.db);
+  const agent = new Agent({
+    db: deps.db,
+    store: agentStore,
+    admin: adminCommands,
+    profiles,
+    assistant,
+    reports,
+    insight: insightStore,
+    groups,
+    accounts: { list: () => accounts.list(), account: (id) => accounts.replierAccount(id) },
+    customerBrief: (id, threadId) => adminCustomerBrief(id, threadId),
+    crm: () => crm,
+    engine: engineOrNull,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  adminCommands.agent = agent;
+  registerAgentRoutes(app, {
+    agent,
+    store: agentStore,
+    accountIds: () => accounts.list().map((a) => a.id),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
 
   // ---------- Bản doanh nghiệp: nối máy này với công ty trên Supabase (tắt sẵn) ----------
   // Mở app ra Internet qua Cloudflare Tunnel (Cài đặt → Doanh nghiệp → Mở từ xa). Tắt sẵn.

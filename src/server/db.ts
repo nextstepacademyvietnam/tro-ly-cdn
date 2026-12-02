@@ -576,6 +576,24 @@ const MIGRATIONS: string[] = [
    ALTER TABLE drafts ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';`,
   // v26: chủ bật lại trợ lý khi trợ lý đang nhường vì chủ vừa nhắn tay. Tin chủ gửi trước mốc này không còn tính là "đang nhường".
   `ALTER TABLE conversations ADD COLUMN ai_resumed_at INTEGER NOT NULL DEFAULT 0;`,
+  // v27: Trợ lý nhân sự — một cuộc trò chuyện liên tục giữa chủ và trợ lý (trong app và Zalo), và điều chủ dặn nhớ lâu dài.
+  `CREATE TABLE agent_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     role TEXT NOT NULL CHECK (role IN ('chu', 'tro_ly')),
+     who TEXT NOT NULL DEFAULT 'may',
+     channel TEXT NOT NULL DEFAULT 'app',
+     author TEXT NOT NULL DEFAULT '',
+     text TEXT NOT NULL,
+     cards TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX agent_messages_who ON agent_messages (who, id);
+   CREATE TABLE agent_memory (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     text TEXT NOT NULL,
+     source TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL
+   );`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

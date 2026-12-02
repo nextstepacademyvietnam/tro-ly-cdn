@@ -551,3 +551,40 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .org-nick-list li { display: flex; align-items: center; gap: 10px; }
 .org-nick-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remote-log { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+
+/* ---------- Trang Trợ lý (trò chuyện với trợ lý nhân sự) ---------- */
+.agent { display: flex; flex-direction: column; gap: 12px; max-width: 860px; margin: 0 auto; min-height: calc(100vh - 120px); }
+.agent-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.agent-head h2 { margin: 0 0 2px; }
+.agent-head p { margin: 0; max-width: 60ch; }
+.agent-head .row { display: flex; gap: 6px; align-items: center; }
+.agent-head .small-btn svg { width: 15px; height: 15px; }
+.agent-memory ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.agent-memory li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 14px; }
+.agent-log { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 4px 0; }
+.agent-empty { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 32px 8px; color: var(--muted); }
+.agent-empty > svg { width: 36px; height: 36px; color: var(--primary-ink); }
+.agent-empty p { margin: 0; color: var(--foreground); }
+.agent-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 640px; }
+.chip-btn { min-height: 32px; padding: 6px 12px; border-radius: 999px; font-size: 13px; background: var(--surface); border: 1px solid var(--border-strong); color: var(--foreground); white-space: normal; text-align: left; height: auto; }
+.chip-btn:hover { background: var(--item-hover); }
+.agent-msg { display: grid; gap: 4px; justify-items: start; max-width: 88%; }
+.agent-msg.me { justify-items: end; margin-left: auto; }
+.agent-bubble { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px 14px 14px 4px; padding: 10px 14px; display: grid; gap: 8px; }
+.agent-msg.me .agent-bubble { background: var(--primary-light, var(--secondary)); border-color: transparent; border-radius: 14px 14px 4px 14px; }
+.agent-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.agent-meta { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.agent-typing { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.agent-typing svg { width: 16px; height: 16px; }
+.agent-card { border-top: 1px dashed var(--border-strong); padding-top: 8px; display: grid; gap: 6px; font-size: 13px; }
+.agent-card ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 4px; white-space: pre-wrap; }
+.agent-card.undone ul { text-decoration: line-through; color: var(--muted); }
+.agent-card .link { display: inline-flex; align-items: center; gap: 4px; justify-self: start; }
+.agent-card .link svg { width: 14px; height: 14px; }
+.agent-compose { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; background: var(--background); padding: 8px 0 4px; }
+.agent-compose textarea { flex: 1; resize: vertical; min-height: 44px; max-height: 200px; padding: 10px 12px; border-radius: 12px; font: inherit; }
+.agent-compose button { height: 44px; width: 44px; padding: 0; display: inline-grid; place-items: center; flex: none; }
+.agent-compose button svg { width: 18px; height: 18px; }
+.agent-foot { display: flex; align-items: center; gap: 6px; margin: 0; }
+.agent-foot svg { width: 14px; height: 14px; flex: none; }
+@media (max-width: 640px) { .agent-msg { max-width: 100%; } }

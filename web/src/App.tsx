@@ -40,22 +40,24 @@ import { OverviewPage } from "./pages/mkt/OverviewPage";
 import { ChannelsPage } from "./pages/mkt/ChannelsPage";
 import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
 import { InsightPage } from "./pages/InsightPage";
+import { AgentPage } from "./pages/AgentPage";
 import "./mkt.css";
 import "./care.css";
 
 type Status = {
   hasAdmin: boolean;
   /** kind "org": nhân viên đăng nhập bằng email công ty; owner = chủ máy (toàn quyền). */
-  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean } | null;
+  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean; role?: string } | null;
   version?: string;
   features?: { mkt?: boolean };
 };
-export type Page = "homnay" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
+export type Page = "homnay" | "troly" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
 
 const TITLES: Record<Page, string> = {
   homnay: "Hôm nay",
+  troly: "Trợ lý",
   hop: "Hộp thư",
   schedules: "Lịch gửi",
   groups: "Nhóm Zalo",
@@ -216,7 +218,9 @@ export function App() {
   // Ô quyền (kiểu Pancake) trên nick đang chọn: Lịch gửi & Nhóm cần ô lich_gui, Tính cách cần tinh_cach, Insight cần so_lieu.
   setCurrentPerms(isOwner ? null : current?.perms);
   const pagePerm: Partial<Record<Page, Parameters<typeof can>[0]>> = { schedules: "lich_gui", groups: "lich_gui", profiles: "tinh_cach", insight: "so_lieu" };
-  const allowed = (p: Page) => isOwner || !pagePerm[p] || can(pagePerm[p]!);
+  // Trợ lý nhân sự: chủ máy, chủ công ty, quản lý.
+  const manager = isOwner || status?.user?.role === "owner" || status?.user?.role === "manager";
+  const allowed = (p: Page) => (p === "troly" ? manager : isOwner || !pagePerm[p] || can(pagePerm[p]!));
   if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
@@ -301,6 +305,7 @@ export function App() {
             )}
           </Popover>
           {nav("homnay", House, current?.needsAction)}
+          {allowed("troly") && nav("troly", Bot)}
           {nav("hop", MessagesSquare, current?.unreadConversations)}
           {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
           {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
@@ -418,6 +423,11 @@ export function App() {
             {page === "groups" && (
               <div className="page">
                 <GroupsPage account={current} onGoAccounts={() => goSettings("zalo")} />
+              </div>
+            )}
+            {page === "troly" && (
+              <div className="page">
+                <AgentPage onNeedEngine={() => goSettings("models")} />
               </div>
             )}
             {page === "insight" && (

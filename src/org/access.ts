@@ -6,7 +6,8 @@
  * Người đăng nhập bằng mật khẩu máy luôn toàn quyền như trước.
  */
 export type Level = "xem" | "cham" | "quan_tri";
-export type Need = "public" | "any" | "may" | Level;
+/** quan_ly = chủ máy, chủ công ty hoặc quản lý (VD trang Trợ lý nhân sự). */
+export type Need = "public" | "any" | "may" | "quan_ly" | Level;
 
 /**
  * Ô quyền trên từng người, từng nick (giống ô tick của Pancake), đi kèm mức. Mặc định theo mức (default_perms trên
@@ -72,6 +73,7 @@ export function needFor(method: string, url: string): Need {
   if (path === "/api/status" || path === "/api/login" || path === "/api/setup" || path.startsWith("/api/auth/")) return "public";
   if (path === "/api/logout" || path === "/api/feedback" || path.startsWith("/api/feedback/")) return "any";
   if (MAY_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`))) return "may";
+  if (path === "/api/agent" || path.startsWith("/api/agent/")) return "quan_ly";
   if (path === "/api/accounts") return m === "GET" ? "any" : "may";
   if (path.startsWith("/api/accounts/")) return "may";
   if (m === "GET" || m === "HEAD") return QUAN_TRI_READS.some((p) => path === p || path.startsWith(`${p}/`)) ? "quan_tri" : "xem";
@@ -113,6 +115,7 @@ export function decideAccess(access: Access, need: Need, accountId: number, perm
   if (need === "public" || need === "any" || access.owner) return { ok: true };
   if (access.locked) return { ok: false, error: "Tài khoản của bạn đang bị quản lý tạm khoá" };
   if (need === "may") return { ok: false, error: "Việc này chỉ chủ máy làm được (đăng nhập bằng mật khẩu máy)" };
+  if (need === "quan_ly") return access.role === "owner" || access.role === "manager" ? { ok: true } : { ok: false, error: "Trợ lý chỉ dành cho chủ và quản lý công ty" };
   const have = access.levels.get(accountId);
   if (!have) return { ok: false, error: "Bạn chưa được giao nick Zalo này" };
   if (!atLeast(have, need)) {

@@ -9,6 +9,9 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- **Trợ lý** (mục mới trên menu, chỉ chủ và quản lý): trò chuyện với trợ lý như với một nhân viên. Hỏi "hôm nay thế nào", "có khách nào đang chờ chị không", "tuần này khách hay hỏi gì", "tìm các khách hỏi giá 7 ngày qua", "tóm tắt khách Trần Văn Nam": trợ lý tự xem số liệu, hộp thư, Insight, nhóm, nhãn rồi mới trả lời, không bịa số. Nhờ việc nhỏ bằng lời: gắn nhãn khách, thêm hỏi đáp / thông tin khuyến mãi cho tính cách, bật tắt chăm sóc, tạm dừng trợ lý, lưu khách vào CRM; việc đã làm hiện ngay trong chat và bấm **Hoàn tác** được. Dặn "nhớ là…" thì trợ lý nhớ lâu dài (xem và xoá ở **Trợ lý nhớ**). Một trợ lý làm việc trên mọi nick của máy. Lệnh gõ trong Zalo "Cloud của tôi" (mở đầu bằng "bot") đi vào cùng cuộc trò chuyện. Trợ lý chưa tự nhắn cho khách; giao nhiệm vụ gửi tin sẽ có ở bản sau.
+
 ### Sửa
 - **Tin nhắn lúc mất kết nối không vào hộp thư**: mạng rớt, máy ngủ hay app tắt rồi bật lại, trước đây tin khách nhắn trong khoảng đó bị mất khỏi app. Giờ mỗi lần nối Zalo, app xin Zalo gửi bù các tin sau tin cuối cùng đã lưu (cả chat riêng lẫn nhóm), đúng giờ khách gửi. Tin bù còn mới (trong 10 phút) trợ lý trả lời như thường; tin cũ hơn chỉ hiện ở Hộp thư để bạn xử lý, tránh trợ lý trả lời khách sau vài tiếng.
 - **Cập nhật xong bị kẹt ở hộp "Phiên bản"** không đóng được: trang không tự tải lại khi bản mới đã chạy. Giờ trang tự tải lại ngay khi bản mới lên (chậm nhất sau 3 phút). Lưu ý: lần cập nhật lên bản này vẫn chạy trang cũ, nếu kẹt thì tải lại trang (F5).
