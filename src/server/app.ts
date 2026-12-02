@@ -26,6 +26,7 @@ import { registerAdminRoutes } from "./routes/admin.js";
 import { Agent } from "../agent/brain.js";
 import { AgentStore } from "../agent/store.js";
 import { registerAgentRoutes } from "./routes/agent.js";
+import { MorningSuggester } from "../agent/morning.js";
 import { TaskService } from "../tasks/service.js";
 import { TaskStore } from "../tasks/store.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
@@ -665,9 +666,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });
   adminCommands.agent = agent;
+  // Đề xuất việc mỗi sáng 8:00 (trang Trợ lý + Zalo Cloud của tôi).
+  const morning = new MorningSuggester({
+    db: deps.db,
+    store: agentStore,
+    insight: insightStore,
+    groups,
+    tasks: tasks.store,
+    accounts: { list: () => accounts.list(), account: (id) => accounts.replierAccount(id) },
+    careDueToday: (id, now) => careStore.dueToday(id, now),
+    alert: (id, text) => ownerAlerts.alert(id, text),
+    getSetting: (k) => settings.get(k),
+    setSetting: (k, v) => settings.set(k, v),
+    engine: engineOrNull,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  if (deps.dataDir) morning.start();
+  app.addHook("onClose", async () => morning.stop());
   registerAgentRoutes(app, {
     agent,
     store: agentStore,
+    morning,
     accountIds: () => accounts.list().map((a) => a.id),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });

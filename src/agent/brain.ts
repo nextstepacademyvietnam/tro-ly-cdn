@@ -536,8 +536,8 @@ export class Agent {
     });
     const n = ts.store.progress(t.id).total;
     return {
+      // Không gắn hoàn tác: thẻ kế hoạch đã có nút Huỷ; hoàn tác sau khi duyệt dễ làm chủ tưởng nhiệm vụ đã bị huỷ.
       text: `📝 Đã lập kế hoạch "${t.title}" (mã ${t.id}) cho ${n} người, đang chờ bạn duyệt.`,
-      undo: { what: `lập kế hoạch "${t.title}"`, run: () => void (ts.store.get(t.id)?.status === "cho_duyet" && ts.cancel(t.id)) },
       card: { kind: "task", taskId: t.id },
       zalo: `${planText(t, n)}\nTrả lời "duyệt" để chạy, hoặc nói em sửa gì.`,
     };
@@ -637,7 +637,10 @@ function toChat(history: AgentMessage[], current: string): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (const m of history) {
     const role = m.role === "chu" ? "user" : "assistant";
-    const body = m.role === "tro_ly" && m.cards.some((c) => c.kind === "done") ? `${m.text}\n${m.cards.flatMap((c) => (c.kind === "done" ? c.items : [])).join("\n")}` : m.text;
+    const extra = m.role === "tro_ly"
+      ? m.cards.flatMap((c) => (c.kind === "done" ? c.items : c.kind === "suggest" ? c.items.map((x, i) => `Việc ${i + 1}: ${x.title} — ${x.command}`) : []))
+      : [];
+    const body = extra.length ? `${m.text}\n${extra.join("\n")}` : m.text;
     const last = out[out.length - 1];
     if (last && last.role === role) last.content += `\n${body}`;
     else out.push({ role, content: body });

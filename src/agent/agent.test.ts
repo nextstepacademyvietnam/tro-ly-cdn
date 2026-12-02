@@ -183,3 +183,46 @@ describe("Trợ lý đọc và sửa tính cách", () => {
     expect(profiles.get(1)!.identity.cannot).toBe("Không hứa doanh số");
   });
 });
+
+describe("đề xuất việc buổi sáng", () => {
+  it("đọc thẻ đề xuất; 8:00 mỗi ngày một lần, ghi vào trò chuyện của chủ kèm thẻ, nhắn Zalo", async () => {
+    const { parseSuggestions, MorningSuggester } = await import("./morning.js");
+    expect(parseSuggestions('Chào chị.\n<de_xuat tieu_de="Hỏi thăm khách im lặng" ly_do="12 khách im 30 ngày">Nhắn các khách im lặng hơn 30 ngày</de_xuat>')).toEqual({
+      text: "Chào chị.",
+      items: [{ title: "Hỏi thăm khách im lặng", reason: "12 khách im 30 ngày", command: "Nhắn các khách im lặng hơn 30 ngày" }],
+    });
+    const db = openDb(":memory:");
+    const store = new AgentStore(db);
+    const kv = new Map<string, unknown>();
+    const alerts: string[] = [];
+    let calls = 0;
+    const acc = { inbox: { conversations: () => [], waitingReplies: () => new Map(), conversation: () => undefined }, isConnected: () => true };
+    // 02/12/2026 08:05 giờ VN
+    let now = Date.UTC(2026, 11, 2, 1, 5);
+    const m = new MorningSuggester({
+      db,
+      store,
+      insight: { topicStats: () => [] } as never,
+      groups: { tracked: () => [] } as never,
+      tasks: null,
+      accounts: { list: () => [{ id: 1, name: "Thu Thảo" }], account: () => acc as never },
+      careDueToday: () => 3,
+      alert: (_id, text) => void alerts.push(text),
+      getSetting: (k) => kv.get(k) as never,
+      setSetting: (k, v) => void kv.set(k, v),
+      engine: () => ({ kind: "codex", generate: async (r) => (calls++, r.messages[0]!.content.includes("chăm sóc tới hạn hôm nay: 3") ? 'Chào chị.<de_xuat tieu_de="Chăm 3 khách" ly_do="3 khách tới hạn">Soạn tin chăm sóc 3 khách tới hạn</de_xuat>' : "") }),
+      now: () => now,
+    });
+    await m.tick(Date.UTC(2026, 11, 2, 0, 30)); // 07:30: chưa tới giờ
+    expect(calls).toBe(0);
+    await m.tick(now);
+    await m.tick(now + 60_000); // cùng ngày: không đề xuất lại
+    expect(calls).toBe(1);
+    const msg = store.recent("may").at(-1)!;
+    expect(msg.cards).toEqual([{ kind: "suggest", items: [{ title: "Chăm 3 khách", reason: "3 khách tới hạn", command: "Soạn tin chăm sóc 3 khách tới hạn" }] }]);
+    expect(alerts[0]).toMatch(/1\. Chăm 3 khách — 3 khách tới hạn/);
+    now += 86_400_000;
+    await m.tick(now);
+    expect(calls).toBe(2);
+  });
+});

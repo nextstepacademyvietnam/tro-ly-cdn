@@ -636,3 +636,13 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .badge.rs-da_tra_loi, .badge.flag-khen { background: var(--success-bg, #e6f6ec); color: var(--success, #1b7a43); }
 .badge.flag-muon_mua { background: var(--warning-bg, #fff4d6); color: var(--warning, #8a5a00); }
 .inline-ico { width: 15px; height: 15px; vertical-align: -2px; }
+
+/* Đề xuất việc (thẻ trong chat Trợ lý) và thẻ Nhiệm vụ trên Hôm nay */
+.agent-suggest { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; border-top: 1px dashed var(--border-strong); padding-top: 10px; counter-reset: sg; }
+.agent-suggest li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 10px; background: var(--background); }
+.agent-suggest li > div { min-width: 0; }
+.agent-suggest li .small-btn { flex: none; }
+.agent-head .small-btn { display: inline-flex; align-items: center; gap: 6px; }
+.today-item.today-task { display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; width: 100%; }
+.today-task .n { text-align: left; }
+.today-task .badge { margin-left: 4px; }

@@ -1,10 +1,13 @@
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Brain, Check, LoaderCircle, Send, Trash2, Undo2 } from "lucide-react";
+import { Bot, Brain, Check, LoaderCircle, Send, Sun, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
 import { timeAndDay } from "../ui";
 import { TaskCard } from "./TasksPage";
 
-type Card = { kind: "done"; items: string[]; undoable: boolean; undone?: boolean } | { kind: "task"; taskId: number };
+type Card =
+  | { kind: "done"; items: string[]; undoable: boolean; undone?: boolean }
+  | { kind: "task"; taskId: number }
+  | { kind: "suggest"; items: { title: string; reason: string; command: string }[] };
 interface Msg {
   id: number;
   role: "chu" | "tro_ly";
@@ -47,6 +50,7 @@ export function AgentPage({ onNeedEngine, onOpenTask }: { onNeedEngine: () => vo
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [showMemory, setShowMemory] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const lastCount = useRef(0);
 
@@ -110,6 +114,18 @@ export function AgentPage({ onNeedEngine, onOpenTask }: { onNeedEngine: () => vo
     await api(`/api/agent/memory/${id}`, { method: "DELETE" }).catch((err) => setError((err as Error).message));
     await load();
   };
+  const suggest = async () => {
+    setSuggesting(true);
+    setError("");
+    try {
+      await api("/api/agent/suggest", { method: "POST" });
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSuggesting(false);
+    }
+  };
   const clear = async () => {
     if (!confirm("Xoá toàn bộ cuộc trò chuyện với trợ lý? Những điều trợ lý đã nhớ vẫn giữ.")) return;
     await api("/api/agent/messages", { method: "DELETE" });
@@ -128,6 +144,9 @@ export function AgentPage({ onNeedEngine, onOpenTask }: { onNeedEngine: () => vo
           <p className="muted small">Hỏi số liệu, khách, tin nhắn; giao việc nhắn cho một nhóm khách (trợ lý lập kế hoạch, bạn duyệt rồi chạy); dạy thêm kiến thức cho bot. Nhắn từ Zalo (Cloud của tôi, mở đầu bằng "bot") cũng vào đây.</p>
         </div>
         <div className="row">
+          <button type="button" className="small-btn" disabled={suggesting || busy} onClick={() => void suggest()} title="Trợ lý xem tình hình và đề xuất tối đa 3 việc nên làm (tự chạy lúc 8:00 mỗi sáng)">
+            {suggesting ? <LoaderCircle className="spin" aria-hidden /> : <Sun aria-hidden />} Đề xuất việc hôm nay
+          </button>
           <button type="button" className="small-btn" aria-expanded={showMemory} onClick={() => setShowMemory((v) => !v)}>
             <Brain aria-hidden /> Trợ lý nhớ ({state.memories.length})
           </button>
@@ -195,6 +214,20 @@ export function AgentPage({ onNeedEngine, onOpenTask }: { onNeedEngine: () => vo
                   </div>
                 ) : c.kind === "task" ? (
                   <TaskCard key={i} taskId={c.taskId} onOpen={onOpenTask} />
+                ) : c.kind === "suggest" ? (
+                  <ol key={i} className="agent-suggest">
+                    {c.items.map((it) => (
+                      <li key={it.title}>
+                        <div>
+                          <strong>{it.title}</strong>
+                          {it.reason && <div className="muted small">{it.reason}</div>}
+                        </div>
+                        <button type="button" className="small-btn" disabled={busy} onClick={() => void send(it.command)} title={it.command}>
+                          Làm việc này
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
                 ) : null,
               )}
             </div>

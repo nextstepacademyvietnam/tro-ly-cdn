@@ -404,6 +404,7 @@ export function App() {
                   account={current}
                   onOpenThread={(id, m) => goInbox(m, id)}
                   onGo={(p) => (p === "settings" ? goSettings("zalo") : p === "hop" ? goInbox("can") : go(p))}
+                  onOpenTask={allowed("nhiemvu") ? (id) => (setOpenTask(id), go("nhiemvu")) : undefined}
                 />
               </div>
             )}
