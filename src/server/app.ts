@@ -30,6 +30,8 @@ import { MorningSuggester } from "../agent/morning.js";
 import { TaskService } from "../tasks/service.js";
 import { TaskStore } from "../tasks/store.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerLeadRoutes } from "./routes/leads.js";
+import { LeadService } from "../lead/service.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
 import { Tunnel } from "../org/tunnel.js";
@@ -436,7 +438,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   registerAssistRoutes(app, { accounts, assist, replier, profiles, assistant, ownerAlerts });
 
-  registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings);
+  // Chấm điểm tiềm năng khách: tín hiệu tự nhận (Insight, từ khoá, lượt trả lời) + tick tay; báo khi khách lên Sẵn sàng mua.
+  const leads = new LeadService({
+    db: deps.db,
+    accountIds: () => accounts.list().map((a) => a.id),
+    getSetting: (k) => settings.get(k),
+    setSetting: (k, v) => settings.set(k, v),
+    onHot: (id, threadId, text) => {
+      assistant.notify(id, "lead", text, threadId);
+      ownerAlerts.alert(id, text);
+    },
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  if (deps.dataDir) leads.start();
+  app.addHook("onClose", async () => leads.stop());
+  registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings, leads);
+  registerLeadRoutes(app, leads);
   // Phân quyền theo nick khi nhân viên đăng nhập bằng email công ty (sau khi đã biết req.accountId ở trên).
   const sharedIds = () =>
     new Set((deps.db.prepare("SELECT id FROM accounts WHERE org_shared = 1").all() as { id: number }[]).map((r) => r.id));

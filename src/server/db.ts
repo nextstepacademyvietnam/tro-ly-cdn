@@ -657,6 +657,27 @@ const MIGRATIONS: string[] = [
      bytes INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL
    );`,
+  // v30: Chấm điểm tiềm năng khách — tín hiệu tự nhận từ tin khách (từ khoá) + chủ tick / bỏ tay, và mức gần nhất để biết khách vừa lên mức.
+  `CREATE TABLE lead_signals (
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     signal TEXT NOT NULL,
+     source TEXT NOT NULL CHECK (source IN ('auto', 'tay')),
+     on_off INTEGER NOT NULL DEFAULT 1,
+     at INTEGER NOT NULL,
+     quote TEXT NOT NULL DEFAULT '',
+     by TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (account_id, thread_id, signal, source)
+   );
+   CREATE TABLE lead_levels (
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     level TEXT NOT NULL,
+     score INTEGER NOT NULL DEFAULT 0,
+     prev_level TEXT NOT NULL DEFAULT '',
+     changed_at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (account_id, thread_id)
+   );`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

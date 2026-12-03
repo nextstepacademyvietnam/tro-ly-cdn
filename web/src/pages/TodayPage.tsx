@@ -1,3 +1,4 @@
+import { RisingLeads } from "../lead/Lead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CheckCheck, ChevronRight, Clock, Hand, HeartHandshake, ListChecks, PencilLine, WifiOff } from "lucide-react";
 import { STATUS_LABEL, TaskBar, type TaskView } from "./TasksPage";
@@ -187,6 +188,7 @@ export function TodayPage({
         </section>
 
         <div className="today-side">
+          <RisingLeads onOpen={(id) => onOpenThread(id, "can")} />
           {onOpenTask && <RunningTasks onOpen={onOpenTask} />}
           <section className="card today-mini" aria-labelledby="today-care-h">
             <div className="today-head">
