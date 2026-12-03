@@ -1,14 +1,16 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { type ChatMessage, type Engine, type EngineConfig, EngineError, type GenerateRequest, readImage } from "./types.js";
+import { type ChatMessage, type Engine, type EngineConfig, EngineError, type GenerateRequest, pdfBlocks, readImage } from "./types.js";
 
 /** Tin có ảnh → khối ảnh base64 trước, chữ sau (đúng thứ tự "[Ảnh 1]", "[Ảnh 2]"…). */
 export function toAnthropicMessages(messages: ChatMessage[]) {
   return messages.map((m) => {
     const imgs = (m.images ?? []).map(readImage).filter((x): x is { mime: string; data: string } => x !== null);
-    if (!imgs.length) return { role: m.role, content: m.content };
+    const docs = pdfBlocks([m]);
+    if (!imgs.length && !docs.length) return { role: m.role, content: m.content };
     return {
       role: m.role,
       content: [
+        ...docs,
         ...imgs.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as "image/jpeg", data: i.data } })),
         { type: "text" as const, text: m.content },
       ],

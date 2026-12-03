@@ -686,6 +686,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.addHook("onClose", async () => morning.stop());
   registerAgentRoutes(app, {
     agent,
+    engine: engineOrNull,
     store: agentStore,
     morning,
     accountIds: () => accounts.list().map((a) => a.id),

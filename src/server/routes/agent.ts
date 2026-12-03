@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Agent } from "../../agent/brain.js";
 import type { AgentStore } from "../../agent/store.js";
 import type { MorningSuggester } from "../../agent/morning.js";
-import { DocumentError, MAX_FILE_BYTES, extractText } from "../../core/documents.js";
+import { DocumentError, MAX_FILE_BYTES, extractTextOrOcr } from "../../core/documents.js";
+import type { Engine } from "../../engines/index.js";
 
 /**
  * Trang Trợ lý: trò chuyện với trợ lý nhân sự. Chỉ chủ máy và quản lý (luật ở src/org/access.ts). Mỗi người nhiều đoạn
@@ -10,7 +11,7 @@ import { DocumentError, MAX_FILE_BYTES, extractText } from "../../core/documents
  */
 export function registerAgentRoutes(
   app: FastifyInstance,
-  d: { agent: Agent; store: AgentStore; morning?: MorningSuggester; accountIds: () => number[]; log?: (msg: string, extra?: object) => void },
+  d: { agent: Agent; store: AgentStore; engine?: () => Engine | null; morning?: MorningSuggester; accountIds: () => number[]; log?: (msg: string, extra?: object) => void },
 ) {
   const who = (req: FastifyRequest) => (req.access && !req.access.owner && req.user?.org ? `org:${req.user.org.email}` : "may");
   const accounts = (req: FastifyRequest) => (!req.access || req.access.owner ? d.accountIds() : [...req.access.levels.keys()]);
@@ -67,7 +68,7 @@ export function registerAgentRoutes(
     if (!name || !req.body?.dataBase64) return reply.code(400).send({ error: "Thiếu file" });
     const data = Buffer.from(req.body.dataBase64, "base64");
     try {
-      const text = await extractText(name, data);
+      const text = await extractTextOrOcr(name, data, d.engine?.());
       if (!text.trim()) return reply.code(400).send({ error: "File không có chữ đọc được (có thể là PDF dạng ảnh scan)" });
       return d.store.addFile(who(req), name, text, data.length);
     } catch (err) {

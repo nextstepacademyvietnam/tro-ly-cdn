@@ -6,6 +6,8 @@ lệnh `npm run release` sẽ đổi tiêu đề đó thành số bản kèm ng�
 
 Các nhóm dùng trong mỗi mục: `### Mới`, `- **Gộp Lịch gửi và Nhiệm vụ thành một mục Gửi tin**: mọi tin gửi chủ động cho khách và nhóm nằm một chỗ, lọc theo Đang chạy / Chờ duyệt / Định kỳ / Đã xong. Nút **Gửi tin mới** cho chọn: nhờ trợ lý (gửi một lần, theo dõi khách phản hồi) hoặc tự tạo lịch (lặp lại được). Thẻ trong danh sách giờ căn đều, tên dài không còn đẩy lệch.
 
+- **Đọc được PDF ảnh chụp (bản scan)**: trước đây tải PDF dạng ảnh lên Trợ lý hay Tính cách bot thì app báo không có chữ để đọc. Giờ app nhờ máy AI nhìn từng trang và chép lại nguyên văn chữ (tiếng Việt có dấu, bảng giữ theo hàng), mất vài chục giây. Cần dùng gói Claude hoặc Claude API; máy ChatGPT chưa đọc được PDF ảnh, app sẽ báo rõ.
+
 ### Sửa`, `### Lưu ý`. Bản có mục **Lưu ý** (việc người dùng
 phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nhật trong app không cho ẩn.
 

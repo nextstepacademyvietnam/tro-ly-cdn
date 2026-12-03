@@ -480,7 +480,7 @@ function AgentChat({
               ))}
               {uploading && (
                 <span className="file-chip muted">
-                  <LoaderCircle className="spin" aria-hidden /> Đang đọc file…
+                  <LoaderCircle className="spin" aria-hidden /> Đang đọc file… (PDF ảnh chụp mất vài chục giây)
                 </span>
               )}
             </div>

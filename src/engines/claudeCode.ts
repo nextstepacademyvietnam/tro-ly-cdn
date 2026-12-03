@@ -7,6 +7,7 @@ import {
   allImages,
   engineSandboxDir,
   flattenConversation,
+  pdfBlocks,
   readImage,
 } from "./types.js";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -18,13 +19,15 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 export function claudePrompt(req: GenerateRequest): string | AsyncIterable<SDKUserMessage> {
   const text = flattenConversation(req.messages);
   const imgs = allImages(req.messages).map(readImage).filter((x): x is { mime: string; data: string } => x !== null);
-  if (!imgs.length) return text;
+  const docs = pdfBlocks(req.messages);
+  if (!imgs.length && !docs.length) return text;
   const message: SDKUserMessage = {
     type: "user",
     parent_tool_use_id: null,
     message: {
       role: "user",
       content: [
+        ...docs,
         ...imgs.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as "image/jpeg", data: i.data } })),
         { type: "text" as const, text },
       ],

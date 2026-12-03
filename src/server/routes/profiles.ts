@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AccountManager } from "../../channels/zalo/accounts.js";
-import { DocumentError, MAX_FILE_BYTES, extractText } from "../../core/documents.js";
+import { DocumentError, MAX_FILE_BYTES, extractTextOrOcr } from "../../core/documents.js";
 import { MAX_PROMPT_CHARS, type Profile, ProfileError, type ProfileInput, type ProfileStore } from "../../core/profiles.js";
 import {
   type Faq,
@@ -161,7 +161,7 @@ export function registerProfileRoutes(app: FastifyInstance, profiles: ProfileSto
       if (!name || !req.body?.dataBase64) return reply.code(400).send({ error: "Thiếu file" });
       const data = Buffer.from(req.body.dataBase64, "base64");
       try {
-        const text = await extractText(name, data);
+        const text = await extractTextOrOcr(name, data, engine());
         const id = profiles.addFile(p.id, name, text, data.length);
         return { id, name, chars: text.length };
       } catch (err) {
@@ -176,7 +176,7 @@ export function registerProfileRoutes(app: FastifyInstance, profiles: ProfileSto
     const name = (req.body?.name ?? "").split(/[\\/]/).pop() ?? "";
     if (!name || !req.body?.dataBase64) return reply.code(400).send({ error: "Thiếu file" });
     try {
-      return { text: await extractText(name, Buffer.from(req.body.dataBase64, "base64")) };
+      return { text: await extractTextOrOcr(name, Buffer.from(req.body.dataBase64, "base64"), engine()) };
     } catch (err) {
       if (err instanceof DocumentError) return reply.code(400).send({ error: err.message });
       throw err;
