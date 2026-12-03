@@ -206,16 +206,22 @@ function AgentChat({
     if (!list?.length) return;
     setUploading(true);
     setError("");
-    try {
-      for (const f of Array.from(list).slice(0, 5)) {
+    // Từng file một: file lỗi không chặn các file còn lại; báo lỗi kèm tên file.
+    const errors: string[] = [];
+    const room = 5 - files.length;
+    const picked = Array.from(list);
+    if (room <= 0) errors.push("Mỗi tin gửi kèm tối đa 5 file. Gửi tin này trước rồi tải tiếp.");
+    else if (picked.length > room) errors.push(`Mỗi tin gửi kèm tối đa 5 file, đã bỏ qua ${picked.length - room} file.`);
+    for (const f of picked.slice(0, Math.max(0, room))) {
+      try {
         const ref = await api<FileRef>("/api/agent/files", { body: { name: f.name, dataBase64: await readAsBase64(f) } });
         setFiles((cur) => [...cur, ref].slice(0, 5));
+      } catch (err) {
+        errors.push(`${f.name}: ${(err as Error).message}`);
       }
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setUploading(false);
     }
+    setError(errors.join("\n"));
+    setUploading(false);
   };
   const send = async (value = text) => {
     const t = value.trim();
@@ -466,7 +472,7 @@ function AgentChat({
             </button>
           </div>
         )}
-        {error && <div className="notice bad small">{error}</div>}
+        {error && <div className="notice bad small" style={{ whiteSpace: "pre-line" }}>{error}</div>}
         <form className="agent-compose" onSubmit={submit}>
           {(files.length > 0 || uploading) && (
             <div className="agent-files pending">

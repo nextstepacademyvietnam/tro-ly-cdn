@@ -24,12 +24,18 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const headers: Record<string, string> = {};
   if (init.body) headers["content-type"] = "application/json";
   if (currentAccount) headers["x-cdn-account"] = String(currentAccount);
-  const res = await fetch(path, {
-    method: init.method ?? (init.body ? "POST" : "GET"),
-    headers,
-    body: init.body ? JSON.stringify(init.body) : undefined,
-    credentials: "same-origin",
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: init.method ?? (init.body ? "POST" : "GET"),
+      headers,
+      body: init.body ? JSON.stringify(init.body) : undefined,
+      credentials: "same-origin",
+    });
+  } catch {
+    // "Failed to fetch": app đang khởi động lại / tắt, hoặc máy chủ cắt kết nối (file quá nặng).
+    throw new ApiError("Không kết nối được tới app (app đang khởi động lại, hoặc file quá nặng). Đợi vài giây rồi thử lại.", 0);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? `Lỗi ${res.status}`, res.status, data.hint);
   return data as T;
@@ -82,7 +88,12 @@ export async function uploadImage(file: File): Promise<{ id: number; url: string
   }
 }
 
+/** Giới hạn mỗi file tải lên (khớp MAX_FILE_BYTES ở máy chủ). Kiểm trước khi gửi: máy chủ từ chối file quá nặng bằng cách cắt kết nối, trình duyệt chỉ báo "Failed to fetch". */
+export const MAX_UPLOAD_MB = 50;
+
 export function readAsBase64(file: Blob): Promise<string> {
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024)
+    return Promise.reject(new Error(`File nặng ${(file.size / 1024 / 1024).toFixed(1)} MB, tối đa ${MAX_UPLOAD_MB} MB. Hãy nén PDF hoặc tách nhỏ file rồi tải lại.`));
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",")[1] ?? "");

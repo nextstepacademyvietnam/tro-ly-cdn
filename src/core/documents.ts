@@ -1,7 +1,10 @@
 import path from "node:path";
 import type { Engine } from "../engines/types.js";
 
-export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** Mỗi file tải lên (ebook nhiều ảnh thường 10–40 MB). Khớp MAX_UPLOAD_MB ở web/src/api.ts. */
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** PDF ảnh chụp gửi cho máy AI đọc: Claude nhận PDF tối đa ~32 MB mỗi lượt. */
+const MAX_OCR_BYTES = 30 * 1024 * 1024;
 export const MAX_DOC_CHARS = 150_000;
 export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".docx", ".pdf"] as const;
 
@@ -20,6 +23,10 @@ export async function readScannedPdf(engine: Engine | null | undefined, data: Bu
   if (!canReadScannedPdf(engine))
     throw new DocumentError(
       "PDF này là ảnh chụp, không có chữ để đọc. Máy AI đang dùng chưa đọc được PDF ảnh (chỉ gói Claude / Claude API đọc được). Hãy dùng bản Word hoặc PDF có chữ.",
+    );
+  if (data.length > MAX_OCR_BYTES)
+    throw new DocumentError(
+      `PDF này là ảnh chụp và nặng ${(data.length / 1024 / 1024).toFixed(0)} MB; máy AI chỉ đọc được PDF ảnh tối đa 30 MB. Hãy tách thành nhiều file nhỏ hơn.`,
     );
   let text: string;
   try {

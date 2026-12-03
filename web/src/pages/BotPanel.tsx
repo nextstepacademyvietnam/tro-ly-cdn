@@ -68,7 +68,19 @@ export function BotPanel({
   const upload = (files: FileList | File[] | null) => {
     if (!p || !files?.length) return;
     void run(async () => {
-      for (const f of Array.from(files)) await api(`/api/profiles/${p.id}/files`, { body: { name: f.name, dataBase64: await readAsBase64(f) } });
+      // Từng file một: file lỗi không chặn các file còn lại.
+      const errors: string[] = [];
+      for (const f of Array.from(files)) {
+        try {
+          await api(`/api/profiles/${p.id}/files`, { body: { name: f.name, dataBase64: await readAsBase64(f) } });
+        } catch (err) {
+          errors.push(`${f.name}: ${(err as Error).message}`);
+        }
+      }
+      if (errors.length) {
+        await load();
+        throw new Error(errors.join(" · "));
+      }
     });
   };
   const onDrop = (e: DragEvent) => {

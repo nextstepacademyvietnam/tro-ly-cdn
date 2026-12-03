@@ -9,6 +9,7 @@ Các nhóm dùng trong mỗi mục: `### Mới`, `- **Gộp Lịch gửi và Nhi
 - **Đọc được PDF ảnh chụp (bản scan)**: trước đây tải PDF dạng ảnh lên Trợ lý hay Tính cách bot thì app báo không có chữ để đọc. Giờ app nhờ máy AI nhìn từng trang và chép lại nguyên văn chữ (tiếng Việt có dấu, bảng giữ theo hàng), mất vài chục giây. Cần dùng gói Claude hoặc Claude API; máy ChatGPT chưa đọc được PDF ảnh, app sẽ báo rõ.
 
 ### Sửa`, `### Lưu ý`. Bản có mục **Lưu ý** (việc người dùng
+- **Tải file lên Trợ lý báo "Failed to fetch"**: file trên 10 MB (ebook nhiều ảnh) bị từ chối mà không nói lý do. Giờ mỗi file tối đa 50 MB; file quá nặng được báo rõ dung lượng ngay khi chọn. Chọn nhiều file một lúc thì file lỗi không làm hỏng các file còn lại, lỗi ghi kèm tên file. Mất kết nối tới app (app đang khởi động lại) cũng báo bằng lời dễ hiểu thay cho "Failed to fetch".
 phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nhật trong app không cho ẩn.
 
 ## [Chưa phát hành]
