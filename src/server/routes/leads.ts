@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import type { LeadService } from "../../lead/service.js";
+import { LEAD_ZALO_LABEL, type LeadService } from "../../lead/service.js";
 import { LEAD_SIGNALS, LEVEL_LABEL, SIGNAL_META, STATE_LABEL, isLeadMark } from "../../lead/score.js";
 
 /**
@@ -17,6 +17,12 @@ export function registerLeadRoutes(app: FastifyInstance, leads: LeadService) {
       levels: LEVEL_LABEL,
     };
   };
+  const zaloMeta = (accountId: number) => ({
+    zaloSync: leads.zaloSync(),
+    zaloLabels: LEAD_ZALO_LABEL,
+    zaloPending: leads.zaloPending(accountId),
+    zaloConflict: leads.zaloConflict(accountId),
+  });
 
   app.get<{ Params: { id: string } }>("/api/zalo/conversations/:id/lead", async (req) => ({ lead: leads.get(req.accountId, req.params.id), ...meta() }));
 
@@ -29,9 +35,12 @@ export function registerLeadRoutes(app: FastifyInstance, leads: LeadService) {
   });
 
   app.get("/api/leads/rising", async (req) => ({ rising: leads.rising(req.accountId) }));
-  app.get("/api/leads/config", async () => meta());
-  app.put<{ Body: unknown }>("/api/leads/config", async (req) => {
-    leads.setConfig(req.body);
-    return meta();
+  app.get("/api/leads/config", async (req) => ({ ...meta(), ...zaloMeta(req.accountId) }));
+  app.put<{ Body: { zaloSync?: unknown } & Record<string, unknown> }>("/api/leads/config", async (req) => {
+    const body = req.body ?? {};
+    // Chỉ bật / tắt đồng bộ nhãn thì không đụng thang điểm; còn lại (kể cả {} = về mặc định) là lưu thang điểm.
+    if (typeof body.zaloSync === "boolean") leads.setZaloSync(body.zaloSync);
+    else leads.setConfig(body);
+    return { ...meta(), ...zaloMeta(req.accountId) };
   });
 }

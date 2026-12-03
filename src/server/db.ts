@@ -678,6 +678,8 @@ const MIGRATIONS: string[] = [
      changed_at INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (account_id, thread_id)
    );`,
+  // v31: nhãn Zalo app đã gắn theo mức tiềm năng (đồng bộ mức sang nhãn để nhân viên thấy trên điện thoại).
+  `ALTER TABLE lead_levels ADD COLUMN zalo_label TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

@@ -12,7 +12,9 @@ export type TaskTarget =
   | { kind: "label"; label: string }
   | { kind: "filter"; filter: "tu_khoa" | "im_lang" | "cho_tra_loi"; keyword?: string; days?: number; desc: string }
   /** Một hay vài khách cụ thể, theo tên (trong Hộp thư) hoặc số điện thoại (số chưa có thì tìm Zalo theo số). */
-  | { kind: "people"; queries: string[] };
+  | { kind: "people"; queries: string[] }
+  /** Khách theo mức tiềm năng (chấm điểm khách), VD Rất tiềm năng + Sẵn sàng mua. */
+  | { kind: "lead"; levels: string[]; desc: string };
 
 export interface Task {
   id: number;

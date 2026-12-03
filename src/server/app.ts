@@ -448,6 +448,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       assistant.notify(id, "lead", text, threadId);
       ownerAlerts.alert(id, text);
     },
+    zalo: {
+      connected: (id) => accounts.replierAccount(id)?.isConnected() ?? false,
+      setLabel: async (id, threadId, target, exclusive) => {
+        const acc = accounts.replierAccount(id);
+        if (!acc) throw new Error("nick không còn");
+        await acc.setLabel(threadId, "user", target, exclusive);
+      },
+      profileTags: (id) => profiles.list(id).map((p) => p.tag),
+    },
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
   });
   if (deps.dataDir) leads.start();
@@ -648,6 +657,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const acc = accounts.replierAccount(id);
       return acc ? adminCommands.findCustomers(id, acc, q) : [];
     },
+    leadsAt: (id, levels) => leads.byLevels(id, levels as never).map((r) => ({ threadId: r.threadId, name: r.name })),
     findByPhone: async (id, phones) => {
       if (zaloMatcher) return zaloMatcher.lookupNow(id, phones);
       // Chưa nối CRM (không có bộ tìm nền): tìm thẳng, tối đa 5 số một lần.
@@ -679,6 +689,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     crm: () => crm,
     engine: engineOrNull,
     tasks,
+    leads,
     faqSuggestions: (profileId) => assist.pendingSuggestions(profileId),
     acceptSuggestion: (profileId, id) => void assist.decideSuggestion(profileId, id, true),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),

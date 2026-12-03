@@ -15,7 +15,7 @@ import { TaskStore } from "./store.js";
 // 02/12/2026 10:00 giờ VN (ngoài giờ yên lặng)
 const NOW = Date.UTC(2026, 11, 2, 3, 0, 0);
 
-function setup(opts: { engineReply?: string } = {}) {
+function setup(opts: { engineReply?: string; leadsAt?: (id: number, levels: string[]) => { threadId: string; name: string }[] } = {}) {
   const db = openDb(":memory:");
   const inbox = new Inbox(db, 1);
   const profiles = new ProfileStore(db);
@@ -58,6 +58,7 @@ function setup(opts: { engineReply?: string } = {}) {
     alert: () => undefined,
     agentNote: () => undefined,
     engine: () => engine,
+    leadsAt: opts.leadsAt,
     now: () => now,
   });
   // Bộ chạy lịch thật với nơi gửi giả: tin nhiệm vụ đi chung hàng chờ nhắn riêng.
@@ -168,5 +169,18 @@ describe("Nhiệm vụ gửi tin", () => {
     const task = await t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["Lan", "+84 336 776 697"] }, samples: ["Chào {tên}"] });
     expect(t.tasks.store.recipients(task.id).map((r) => [r.threadId, r.name])).toEqual([["k1", "Lan"], ["u-hieu", "Hiếu"]]);
     await expect(t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["0900000000"] } })).rejects.toThrow(/không tìm thấy trên Zalo/);
+  });
+});
+
+describe("nhiệm vụ gửi khách theo mức tiềm năng", () => {
+  it("lấy khách theo mức từ chấm điểm, vẫn bỏ khách xin không nhận tin; chưa bật chấm điểm thì báo", async () => {
+    const asked: string[][] = [];
+    const t = setup({ leadsAt: (_id, levels) => (asked.push(levels), [{ threadId: "k1", name: "Lan" }, { threadId: "k3", name: "Hoa" }]) });
+    const r = await t.tasks.resolve(1, { kind: "lead", levels: ["rat", "san_sang", "khong_phu_hop"], desc: "khách mức Rất tiềm năng + Sẵn sàng mua" });
+    expect(asked).toEqual([["rat", "san_sang"]]);
+    expect(r.recipients.map((x) => x.threadId)).toEqual(["k1"]);
+    expect(r.skipped).toEqual([{ reason: "đã xin không nhận tin", count: 1 }]);
+    expect(TaskService.targetText({ kind: "lead", levels: ["rat"], desc: "khách mức Rất tiềm năng" })).toBe("khách mức Rất tiềm năng");
+    await expect(setup().tasks.resolve(1, { kind: "lead", levels: ["rat"], desc: "" })).rejects.toThrow(/Chấm điểm khách chưa bật/);
   });
 });

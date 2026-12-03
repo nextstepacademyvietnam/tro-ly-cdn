@@ -175,3 +175,80 @@ describe("LeadService", () => {
     expect(needFor("PUT", "/api/leads/config")).toBe("quan_tri");
   });
 });
+
+describe("đọc theo mức và nhãn Zalo", () => {
+  function withZalo(tags: string[] = []) {
+    const t = setup();
+    const calls: { thread: string; target: string | null }[] = [];
+    let fail = false;
+    (t.leads as unknown as { d: { zalo: unknown } }).d.zalo = {
+      connected: () => true,
+      setLabel: async (_id: number, thread: string, target: string | null) => {
+        if (fail) throw new Error("Zalo lỗi");
+        calls.push({ thread, target });
+      },
+      profileTags: () => tags,
+    };
+    return { ...t, calls, setFail: (v: boolean) => (fail = v) };
+  }
+
+  it("đếm khách mỗi mức, lấy danh sách theo mức điểm cao trước, vừa lên mức trong N ngày", () => {
+    const t = setup();
+    t.say("a", "Học phí bao nhiêu", T0 - DAY);
+    t.say("b", "Cho em xin số tài khoản", T0 - DAY);
+    t.say("c", "chào", T0 - DAY);
+    t.leads.scanNew(1, T0);
+    const c = t.leads.counts(1, T0);
+    expect(c).toMatchObject({ san_sang: 1, tiem_nang: 1, chua: 1, rat: 0 });
+    expect(t.leads.byLevels(1, ["san_sang", "tiem_nang"], T0).map((r) => [r.threadId, r.name])).toEqual([
+      ["b", "Khách b"],
+      ["a", "Khách a"],
+    ]);
+    t.leads.trackLevels(1, T0);
+    t.say("a", "Em chuyển khoản luôn nhé", T0);
+    t.leads.scanNew(1, T0 + 1);
+    t.leads.trackLevels(1, T0 + 2);
+    expect(t.leads.rising(1, T0 + 5 * DAY).map((r) => r.threadId)).toEqual([]);
+    expect(t.leads.rising(1, T0 + 5 * DAY, 7 * DAY).map((r) => r.threadId)).toEqual(["a"]);
+  });
+
+  it("đồng bộ nhãn Zalo: tắt sẵn; bật thì gắn dần (5 khách mỗi lượt), mức đổi thì đổi nhãn, về Chưa tiềm năng thì gỡ", async () => {
+    const t = withZalo();
+    for (let i = 0; i < 7; i++) t.say(`k${i}`, "Học phí bao nhiêu", T0 - DAY);
+    t.leads.scanNew(1, T0);
+    t.leads.trackLevels(1, T0);
+    expect(await t.leads.syncZalo(1)).toBe(0);
+    t.leads.setZaloSync(true);
+    expect(t.leads.zaloPending(1)).toBe(7);
+    expect(await t.leads.syncZalo(1)).toBe(5);
+    expect(await t.leads.syncZalo(1)).toBe(2);
+    expect(await t.leads.syncZalo(1)).toBe(0);
+    expect(new Set(t.calls.map((c) => c.target))).toEqual(new Set(["🌱 Tiềm năng"]));
+    // Khách k0 lên Sẵn sàng mua; k1 bị đánh dấu Không phù hợp → gỡ nhãn mức.
+    t.say("k0", "Cho em xin số tài khoản", T0);
+    t.leads.scanNew(1, T0 + 1);
+    t.leads.setMark(1, "k1", "khong_phu_hop", true, "Hiếu", T0 + 2);
+    t.calls.length = 0;
+    expect(await t.leads.syncZalo(1)).toBe(2);
+    expect(t.calls).toEqual(expect.arrayContaining([{ thread: "k0", target: "🔥 Sẵn sàng mua" }, { thread: "k1", target: null }]));
+    // Zalo lỗi: không ghi là đã gắn, lượt sau thử lại.
+    t.leads.setMark(1, "k2", "da_mua", true, "Hiếu", T0 + 3);
+    t.setFail(true);
+    expect(await t.leads.syncZalo(1)).toBe(0);
+    expect(t.leads.zaloPending(1)).toBe(1);
+    t.setFail(false);
+    expect(await t.leads.syncZalo(1)).toBe(1);
+    expect(t.calls.at(-1)).toEqual({ thread: "k2", target: "✅ Đã mua" });
+  });
+
+  it("không đồng bộ khi nhãn mức trùng nhãn tính cách", async () => {
+    const t = withZalo(["⭐ Rất tiềm năng"]);
+    t.say("a", "Học phí bao nhiêu", T0 - DAY);
+    t.leads.scanNew(1, T0);
+    t.leads.trackLevels(1, T0);
+    t.leads.setZaloSync(true);
+    expect(t.leads.zaloConflict(1)).toBe("⭐ Rất tiềm năng");
+    expect(await t.leads.syncZalo(1)).toBe(0);
+    expect(t.calls).toEqual([]);
+  });
+});

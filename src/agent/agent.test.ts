@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GenerateRequest } from "../engines/index.js";
 import { decideAccess, needFor } from "../org/access.js";
 import { openDb } from "../server/db.js";
-import { Agent, type AgentDeps } from "./brain.js";
+import { Agent, type AgentDeps, parseLevels } from "./brain.js";
 import { AgentStore } from "./store.js";
 import { parseAgentReply } from "./tools.js";
 
@@ -266,5 +266,61 @@ describe("đoạn chat và file gửi kèm", () => {
     await t.agent.undoMessage("may", r.messageId);
     expect(profiles.files(1)).toEqual([]);
     expect(t.executed).toContain("undo");
+  });
+});
+
+describe("Trợ lý và mức tiềm năng khách", () => {
+  function withLeads(replies: string[]) {
+    const t = setup(replies);
+    const asked: string[][] = [];
+    const leads = {
+      counts: () => ({ chua: 10, tiem_nang: 3, rat: 2, san_sang: 1, da_mua: 4, khong_phu_hop: 0 }),
+      rising: () => [{ threadId: "b", name: "Bình", level: "san_sang", prevLevel: "rat", score: 75, changedAt: Date.now() - 3_600_000, why: "Hỏi cách thanh toán" }],
+      byLevels: (_id: number, levels: string[]) => (
+        asked.push(levels),
+        [
+          { threadId: "b", name: "Bình", level: "san_sang", score: 75, decay: 1, reasons: [{ signal: "hoi_thanh_toan", label: "Hỏi cách thanh toán, chuyển khoản", points: 30, at: 0, quote: "cho em xin stk", source: "auto" }] },
+          { threadId: "a", name: "An", level: "rat", score: 50, decay: 1, reasons: [] },
+        ]
+      ),
+      get: () => null,
+    };
+    (t.agent as unknown as { d: { leads: unknown } }).d.leads = leads;
+    return { ...t, asked };
+  }
+
+  it("đọc mức: lời nhắc có số khách mỗi mức; thẻ <tiem_nang> trả danh sách kèm lý do", async () => {
+    const t = withLeads(['<tiem_nang muc="rất tiềm năng, sẵn sàng mua" ngay="7"/>', "Tuần này có 1 khách vừa lên Sẵn sàng mua: Bình ạ."]);
+    await t.agent.chat(input("tuần này có bao nhiêu khách nóng?"));
+    expect(t.fe.calls[0]!.system).toContain("Khách theo mức tiềm năng: Sẵn sàng mua 1, Rất tiềm năng 2, Tiềm năng 3, Đã mua 4");
+    expect(t.asked).toEqual([["rat", "san_sang"]]);
+    const res = t.fe.calls[1]!.messages.at(-1)!.content;
+    expect(res).toContain("Vừa lên Rất tiềm năng / Sẵn sàng mua trong 7 ngày (vẫn đang ở mức đó): 1 — Bình (Sẵn sàng mua");
+    expect(res).toContain('- Bình: Sẵn sàng mua, 75 điểm — hỏi cách thanh toán, chuyển khoản ("cho em xin stk")');
+  });
+
+  it("giao việc theo mức: lập nhiệm vụ gửi tới khách theo mức, không nhắn khách Không phù hợp", async () => {
+    const t = withLeads([
+      '<lap_nhiem_vu ten="Hỏi thăm khách nóng" muc_tieu="hoi_tham" gui_toi="tiem_nang" muc="rat,san_sang"><mau>Dạ chào {xưng hô} {tên}</mau></lap_nhiem_vu>Dạ kế hoạch sẵn rồi ạ.',
+      '<lap_nhiem_vu gui_toi="tiem_nang" muc="khong_phu_hop"><mau>Chào</mau></lap_nhiem_vu>',
+    ]);
+    const made: unknown[] = [];
+    (t.agent as unknown as { d: { tasks: unknown } }).d.tasks = {
+      draft: async (x: unknown) => (made.push(x), { id: 9, title: "Hỏi thăm khách nóng", target: (x as { target: unknown }).target, samples: [], goal: "hoi_tham", status: "cho_duyet" }),
+      store: { list: () => [], progress: () => ({ total: 3 }) },
+    };
+    await t.agent.chat(input("nhắn hỏi thăm những khách Rất tiềm năng và Sẵn sàng mua chưa mua"));
+    expect(made).toEqual([expect.objectContaining({ target: { kind: "lead", levels: ["rat", "san_sang"], desc: "khách mức Rất tiềm năng + Sẵn sàng mua" } })]);
+    const r = await t.agent.chat(input("nhắn khách không phù hợp"));
+    expect(made).toHaveLength(1);
+    expect(JSON.stringify(t.store.get(r.messageId)!.cards)).toMatch(/không nhắn khách Không phù hợp/);
+  });
+
+  it("đọc tên mức chủ gõ tự nhiên", () => {
+    expect(parseLevels("rat,san_sang")).toEqual(["rat", "san_sang"]);
+    expect(parseLevels("Rất tiềm năng và Sẵn sàng mua")).toEqual(["rat", "san_sang"]);
+    expect(parseLevels("tiem_nang; da_mua")).toEqual(["tiem_nang", "da_mua"]);
+    expect(parseLevels("linh tinh")).toBeNull();
+    expect(parseLevels("")).toBeNull();
   });
 });

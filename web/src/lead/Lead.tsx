@@ -47,6 +47,10 @@ interface SignalInfo {
 interface LeadMeta {
   config: { points: Record<Signal, number>; thresholds: { tiem_nang: number; rat: number; san_sang: number } };
   signals: SignalInfo[];
+  zaloSync?: boolean;
+  zaloLabels?: Partial<Record<LeadLevel, string>>;
+  zaloPending?: number;
+  zaloConflict?: string | null;
 }
 
 /** Nhãn màu mức tiềm năng. Ẩn mức "Chưa tiềm năng" trong danh sách cho đỡ rối (truyền showCold để hiện). */
@@ -266,6 +270,7 @@ export function LeadSettings() {
   };
   const num = (v: string) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
   return (
+    <>
     <div className="card lead-settings">
       <div>
         <h2>Chấm điểm tiềm năng khách</h2>
@@ -331,6 +336,53 @@ export function LeadSettings() {
           Về mặc định
         </button>
       </div>
+    </div>
+    <LeadZaloSync meta={meta} onChange={apply} />
+    </>
+  );
+}
+
+/** Đồng bộ mức sang nhãn Zalo: nhân viên thấy khách nóng ngay trên điện thoại. */
+function LeadZaloSync({ meta, onChange }: { meta: LeadMeta; onChange: (m: LeadMeta) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const on = meta.zaloSync === true;
+  const labels = Object.entries(meta.zaloLabels ?? {}) as [LeadLevel, string][];
+  const toggle = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      onChange(await api<LeadMeta>("/api/leads/config", { method: "PUT", body: { zaloSync: !on } }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card lead-settings">
+      <div className="lead-sync-head">
+        <div>
+          <h2>Hiện mức trên Zalo</h2>
+          <p className="muted small">App gắn nhãn Zalo theo mức của từng khách, nhân viên mở Zalo trên điện thoại là thấy ai đang nóng. Mức đổi thì nhãn đổi theo.</p>
+        </div>
+        <button type="button" role="switch" className="switch" aria-checked={on} aria-label="Gắn nhãn Zalo theo mức tiềm năng" disabled={busy || !!meta.zaloConflict} onClick={() => void toggle()}>
+          <i />
+        </button>
+      </div>
+      <ul className="lead-sync-labels">
+        {labels.map(([lv, name]) => (
+          <li key={lv}>
+            <span className={`lead-dot lead-${lv}`} aria-hidden /> {name}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        Khách Chưa tiềm năng và Không phù hợp không gắn nhãn nào. Mỗi phút app gắn vài khách cho Zalo khỏi chặn. Tắt thì app ngừng cập nhật, nhãn đã gắn vẫn giữ.
+      </p>
+      {meta.zaloConflict && <div className="notice bad small">Nhãn "{meta.zaloConflict}" đang dùng để chọn tính cách trợ lý, đổi tên nhãn tính cách đó rồi mới bật được.</div>}
+      {on && !!meta.zaloPending && <div className="notice small">Còn {meta.zaloPending} khách chờ gắn nhãn, app đang gắn dần.</div>}
+      {error && <div className="notice bad small">{error}</div>}
     </div>
   );
 }

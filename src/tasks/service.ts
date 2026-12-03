@@ -37,6 +37,8 @@ export interface TaskDeps {
   trackedGroups(accountId: number): { group_id: string; name: string }[];
   /** Khách trong Hộp thư khớp tên hoặc số điện thoại (số: qua hồ sơ Zalo, CRM). */
   findCustomers(accountId: number, q: string): { threadId: string; name: string }[];
+  /** Khách đang ở các mức tiềm năng đã chọn, điểm cao trước (null = chưa bật chấm điểm). */
+  leadsAt?(accountId: number, levels: string[]): { threadId: string; name: string }[];
   /** Tìm tài khoản Zalo theo số (có trần an toàn); số không có Zalo / ẩn tìm kiếm thì vắng. */
   findByPhone(accountId: number, phones: string[]): Promise<Map<string, { uid: string; name: string }>>;
   /** Mã khung Cloud của tôi và admin của nick (không bao giờ nằm trong danh sách gửi). */
@@ -131,6 +133,9 @@ export class TaskService {
       raw = (await this.d.groupMembers(accountId, target.groupId)).map((m) => ({ threadId: m.id, name: m.name }));
     } else if (target.kind === "people") {
       raw = await this.resolvePeople(accountId, target.queries);
+    } else if (target.kind === "lead") {
+      if (!this.d.leadsAt) throw new Error("Chấm điểm khách chưa bật");
+      raw = this.d.leadsAt(accountId, target.levels.filter((l) => l !== "khong_phu_hop"));
     } else if (target.kind === "label") {
       const labels = (await acc.labels()) as { text: string; conversations: string[] }[] | null;
       if (!labels) throw new Error("Zalo đang mất kết nối, chưa đọc được nhãn");
@@ -473,6 +478,7 @@ export class TaskService {
     if (t.kind === "members") return `nhắn riêng từng thành viên nhóm "${t.name}"`;
     if (t.kind === "group") return `đăng một tin vào nhóm "${t.name}"`;
     if (t.kind === "label") return `khách có nhãn "${t.label}"`;
+    if (t.kind === "lead") return t.desc;
     if (t.kind === "people") return t.queries.length === 1 ? `khách ${t.queries[0]}` : `${t.queries.length} khách: ${t.queries.slice(0, 5).join(", ")}${t.queries.length > 5 ? "…" : ""}`;
     return t.desc;
   }

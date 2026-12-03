@@ -798,3 +798,7 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .lead-th-row .label { display: inline-flex; align-items: center; font-size: 13px; }
 .menu-text.menu-lead { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .menu-lead .lead-dot { margin-right: 2px; }
+.lead-settings + .lead-settings { margin-top: 16px; }
+.lead-sync-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.lead-sync-labels { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.lead-sync-labels li { display: inline-flex; align-items: center; gap: 6px; }

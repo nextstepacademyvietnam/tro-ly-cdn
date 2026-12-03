@@ -48,8 +48,28 @@ export interface LeadDeps {
   setSetting: (key: string, value: unknown) => void;
   /** Báo khi khách lên Sẵn sàng mua (chuông + Zalo Cloud). */
   onHot?: (accountId: number, threadId: string, text: string) => void;
+  /** Gắn nhãn Zalo thật (đồng bộ mức sang nhãn, khi chủ bật). */
+  zalo?: {
+    connected(accountId: number): boolean;
+    setLabel(accountId: number, threadId: string, target: string | null, exclusive: string[]): Promise<unknown>;
+    /** Nhãn đang dùng để chọn tính cách trợ lý (không được trùng nhãn mức). */
+    profileTags(accountId: number): string[];
+  };
   log?: (msg: string, extra?: object) => void;
 }
+
+export const LEAD_ZALO_SYNC_KEY = "lead.zaloSync";
+/** Nhãn Zalo cho từng mức (Chưa tiềm năng / Không phù hợp: không gắn nhãn nào). */
+export const LEAD_ZALO_LABEL: Partial<Record<LeadLevel, string>> = {
+  tiem_nang: "🌱 Tiềm năng",
+  rat: "⭐ Rất tiềm năng",
+  san_sang: "🔥 Sẵn sàng mua",
+  da_mua: "✅ Đã mua",
+};
+const ALL_ZALO_LABELS = Object.values(LEAD_ZALO_LABEL) as string[];
+/** Mỗi phút gắn tối đa ngần này nhãn (mỗi lần gắn là 3 lượt gọi Zalo). */
+const ZALO_SYNC_PER_TICK = 5;
+const labelKey = (s: string) => s.normalize("NFC").toLocaleLowerCase("vi").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Chấm điểm tiềm năng khách: quét tin mới tìm tín hiệu, gộp Insight + lượt trả lời + chỉnh tay, báo khi khách nóng lên. */
 export class LeadService {
@@ -72,10 +92,102 @@ export class LeadService {
       try {
         this.scanNew(id, now);
         this.trackLevels(id, now);
+        await this.syncZalo(id);
       } catch (err) {
         this.d.log?.("Lỗi chấm điểm khách", { accountId: id, err: String(err) });
       }
     }
+  }
+
+  // ---------- Đồng bộ mức sang nhãn Zalo ----------
+
+  zaloSync(): boolean {
+    return this.d.getSetting<boolean>(LEAD_ZALO_SYNC_KEY) === true;
+  }
+  setZaloSync(on: boolean) {
+    this.d.setSetting(LEAD_ZALO_SYNC_KEY, on);
+  }
+
+  /** Nhãn mức trùng nhãn tính cách thì không đồng bộ (gắn nhầm sẽ đổi tính cách trợ lý với khách). */
+  zaloConflict(accountId: number): string | null {
+    const tags = new Set((this.d.zalo?.profileTags(accountId) ?? []).filter(Boolean).map(labelKey));
+    return ALL_ZALO_LABELS.find((l) => tags.has(labelKey(l))) ?? null;
+  }
+
+  private syncing = false;
+  /**
+   * Gắn nhãn Zalo theo mức hiện tại cho các khách có mức đổi so với nhãn app đã gắn. Mỗi lượt vài khách (Zalo giới hạn
+   * tần suất); khách về Chưa tiềm năng / Không phù hợp thì gỡ nhãn mức. Tắt đồng bộ: nhãn đã gắn vẫn giữ.
+   */
+  async syncZalo(accountId: number): Promise<number> {
+    const z = this.d.zalo;
+    if (!z || !this.zaloSync() || this.syncing || !z.connected(accountId)) return 0;
+    const conflict = this.zaloConflict(accountId);
+    if (conflict) {
+      this.d.log?.("Không đồng bộ nhãn mức: trùng nhãn tính cách", { accountId, label: conflict });
+      return 0;
+    }
+    const rows = this.d.db
+      .prepare(
+        `SELECT l.thread_id, l.level, l.zalo_label FROM lead_levels l JOIN conversations c ON c.account_id = l.account_id AND c.thread_id = l.thread_id
+         WHERE l.account_id = ? AND c.thread_type = 'user' AND (l.zalo_label != '' OR l.level IN ('tiem_nang', 'rat', 'san_sang', 'da_mua'))
+         ORDER BY l.changed_at DESC, l.score DESC`,
+      )
+      .all(accountId) as { thread_id: string; level: LeadLevel; zalo_label: string }[];
+    const todo = rows.filter((r) => (LEAD_ZALO_LABEL[r.level] ?? "") !== r.zalo_label).slice(0, ZALO_SYNC_PER_TICK);
+    if (!todo.length) return 0;
+    this.syncing = true;
+    const save = this.d.db.prepare("UPDATE lead_levels SET zalo_label = ? WHERE account_id = ? AND thread_id = ?");
+    let n = 0;
+    try {
+      for (const r of todo) {
+        const want = LEAD_ZALO_LABEL[r.level] ?? "";
+        await z.setLabel(accountId, r.thread_id, want || null, ALL_ZALO_LABELS);
+        save.run(want, accountId, r.thread_id);
+        n++;
+      }
+    } catch (err) {
+      this.d.log?.("Lỗi gắn nhãn mức tiềm năng trên Zalo", { accountId, err: String(err) });
+    } finally {
+      this.syncing = false;
+    }
+    return n;
+  }
+
+  /** Số khách chờ gắn / gỡ nhãn mức trên Zalo. */
+  zaloPending(accountId: number): number {
+    const r = this.d.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM lead_levels l JOIN conversations c ON c.account_id = l.account_id AND c.thread_id = l.thread_id
+         WHERE l.account_id = ? AND c.thread_type = 'user' AND l.zalo_label != CASE l.level ${Object.entries(LEAD_ZALO_LABEL)
+           .map(([k, v]) => `WHEN '${k}' THEN '${v}'`)
+           .join(" ")} ELSE '' END`,
+      )
+      .get(accountId) as { n: number };
+    return r.n;
+  }
+
+  // ---------- Đọc theo mức (Trợ lý, nhiệm vụ) ----------
+
+  /** Số khách mỗi mức. */
+  counts(accountId: number, now = Date.now()): Record<LeadLevel, number> {
+    const out = Object.fromEntries(Object.keys(LEVEL_RANK).map((k) => [k, 0])) as Record<LeadLevel, number>;
+    for (const r of this.all(accountId, now).values()) out[r.level]++;
+    return out;
+  }
+
+  /** Khách ở các mức đã chọn, điểm cao trước. */
+  byLevels(accountId: number, levels: LeadLevel[], now = Date.now()): (LeadView & { name: string })[] {
+    const want = new Set(levels);
+    const names = new Map(
+      (this.d.db.prepare("SELECT thread_id, name FROM conversations WHERE account_id = ? AND thread_type = 'user'").all(accountId) as { thread_id: string; name: string }[]).map(
+        (r) => [r.thread_id, r.name],
+      ),
+    );
+    return [...this.all(accountId, now)]
+      .filter(([, r]) => want.has(r.level))
+      .map(([threadId, r]) => ({ ...r, threadId, name: names.get(threadId) ?? "" }))
+      .sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.score - a.score);
   }
 
   config(): LeadConfig {
@@ -297,16 +409,16 @@ export class LeadService {
     }
   }
 
-  /** Khách vừa lên Rất tiềm năng / Sẵn sàng mua trong 3 ngày qua, và vẫn đang ở mức đó. */
-  rising(accountId: number, now = Date.now()): RisingLead[] {
+  /** Khách vừa lên Rất tiềm năng / Sẵn sàng mua trong 3 ngày qua (hoặc withinMs), và vẫn đang ở mức đó. */
+  rising(accountId: number, now = Date.now(), withinMs = RISING_MS): RisingLead[] {
     const leads = this.all(accountId, now);
     const rows = this.d.db
       .prepare(
         `SELECT l.thread_id, l.prev_level, l.changed_at, c.name FROM lead_levels l
          JOIN conversations c ON c.account_id = l.account_id AND c.thread_id = l.thread_id
-         WHERE l.account_id = ? AND l.changed_at >= ? AND l.level IN ('rat', 'san_sang') ORDER BY l.changed_at DESC LIMIT 30`,
+         WHERE l.account_id = ? AND l.changed_at >= ? AND l.level IN ('rat', 'san_sang') ORDER BY l.changed_at DESC LIMIT 100`,
       )
-      .all(accountId, now - RISING_MS) as { thread_id: string; prev_level: LeadLevel | ""; changed_at: number; name: string }[];
+      .all(accountId, now - withinMs) as { thread_id: string; prev_level: LeadLevel | ""; changed_at: number; name: string }[];
     return rows.flatMap((r) => {
       const cur = leads.get(r.thread_id);
       if (!cur || LEVEL_RANK[cur.level] < 2) return [];
