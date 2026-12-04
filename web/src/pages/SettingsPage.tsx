@@ -2,12 +2,14 @@ import type { Account } from "../api";
 import { AccountsPage } from "./AccountsPage";
 import { ModelsPage } from "./ModelsPage";
 import { OrgPage } from "./OrgPage";
+import { LeadSettings } from "../lead/Lead";
 
-export type SettingsTab = "zalo" | "limits" | "reports" | "models" | "org";
+export type SettingsTab = "zalo" | "limits" | "reports" | "lead" | "models" | "org";
 export const SETTINGS_TABS: [SettingsTab, string][] = [
   ["zalo", "Kết nối Zalo"],
   ["limits", "Giới hạn & an toàn"],
   ["reports", "Báo cáo & admin"],
+  ["lead", "Chấm điểm khách"],
   ["models", "Mô hình AI"],
   ["org", "Doanh nghiệp"],
 ];
@@ -57,6 +59,7 @@ export function SettingsPage({
         {tab === "reports" && (
           <AccountsPage key={`r-${account?.id}`} section="reports" account={account} accounts={accounts} onAccountsChanged={onAccountsChanged} onAddAccount={onAddAccount} />
         )}
+        {tab === "lead" && <LeadSettings />}
         {tab === "models" && <ModelsPage />}
         {tab === "org" && <OrgPage />}
       </div>

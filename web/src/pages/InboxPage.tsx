@@ -23,6 +23,7 @@ import { type Account, type BotState, type Draft, type Profile, api, getCurrentA
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { CareSection } from "../care/CareSection";
 import { CrmSection } from "../crm/CrmSection";
+import { type LeadLevel, LEVEL_LABEL, LEVEL_ORDER, LeadBadge, LeadSection } from "../lead/Lead";
 import { CareList } from "./CarePage";
 import { ScheduleSidebar } from "../schedules/SchedulePanels";
 import { Avatar, Popover, fullDate, shortTime, timeAndDay, waitLevel, waitText } from "../ui";
@@ -53,6 +54,8 @@ interface Conversation {
   waitingReplySince: number;
   /** Trợ lý gợi ý gắn nhãn tính cách (chỉ khi chưa có nhãn). */
   suggestion: { profileId: number; reason: string } | null;
+  /** Mức tiềm năng (chỉ chat riêng). */
+  lead: { level: LeadLevel; score: number } | null;
 }
 interface Message {
   id: number;
@@ -172,6 +175,7 @@ export function InboxPage({
   const [showGroup, setShowGroup] = useState(true);
   const [botFilter, setBotFilter] = useState<BotFilter>("all");
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
+  const [leadFilter, setLeadFilter] = useState<LeadLevel | "all">("all");
   const [search, setSearch] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulkSchedule, setBulkSchedule] = useState(false);
@@ -211,12 +215,14 @@ export function InboxPage({
       if (q && !displayName(c).toLocaleLowerCase("vi").includes(q)) return false;
       // Lọc giới tính chỉ áp cho chat riêng: chọn Nam / Nữ / Chưa rõ thì ẩn nhóm.
       if (genderFilter !== "all" && (c.thread_type !== "user" || c.gender !== genderFilter)) return false;
+      // Lọc mức tiềm năng chỉ áp cho chat riêng.
+      if (leadFilter !== "all" && c.lead?.level !== leadFilter) return false;
       if (botFilter === "none") return c.bot.kind === "none";
       if (botFilter === "off") return c.bot.kind === "off";
       if (typeof botFilter === "number") return c.bot.kind === "profile" && c.bot.profileId === botFilter;
       return true;
     });
-  }, [conversations, mode, showUser, showGroup, botFilter, genderFilter, search]);
+  }, [conversations, mode, showUser, showGroup, botFilter, genderFilter, leadFilter, search]);
   const actionCount = conversations.filter(needsAction).length;
 
   // Màn rộng: mở sẵn hội thoại đầu danh sách, như wireframe.
@@ -258,7 +264,7 @@ export function InboxPage({
 
   const current = (mode === "care" ? conversations : visible).find((c) => c.thread_id === selected);
   const checkedList = conversations.filter((c) => checked.has(c.thread_id));
-  const filterCount = (showUser && showGroup ? 0 : 1) + (botFilter === "all" ? 0 : 1) + (genderFilter === "all" ? 0 : 1);
+  const filterCount = (showUser && showGroup ? 0 : 1) + (botFilter === "all" ? 0 : 1) + (genderFilter === "all" ? 0 : 1) + (leadFilter === "all" ? 0 : 1);
 
   let body: React.ReactNode;
   if (!loaded && !loadError) {
@@ -321,6 +327,7 @@ export function InboxPage({
             setShowGroup(true);
             setBotFilter("all");
             setGenderFilter("all");
+            setLeadFilter("all");
           }}
         >
           Xoá tìm kiếm và bộ lọc
@@ -351,6 +358,7 @@ export function InboxPage({
           <div className="ib-row-last">{c.last_text}</div>
           <div className="ib-badges">
             <TaskBadge c={c} now={now} />
+            {c.lead && <LeadBadge level={c.lead.level} score={c.lead.score} />}
             <TagBadge bot={c.bot} profiles={profiles} offTag={offTag} />
           </div>
         </div>
@@ -425,6 +433,21 @@ export function InboxPage({
                       {genderFilter === v && <Check className="check" aria-hidden />}
                     </button>
                   ))}
+                  <div className="menu-sep" />
+                  <div className="menu-title">Mức tiềm năng (chat riêng)</div>
+                  {(["all", ...LEVEL_ORDER] as const).map((v) => {
+                    const n = v === "all" ? 0 : conversations.filter((c) => c.lead?.level === v).length;
+                    return (
+                      <button key={v} type="button" role="menuitemradio" aria-checked={leadFilter === v} className="menu-item" onClick={() => setLeadFilter(v)}>
+                        <span className="menu-text menu-lead">
+                          {v !== "all" && <span className={`lead-dot lead-${v}`} aria-hidden />}
+                          <span>{v === "all" ? "Mọi mức" : LEVEL_LABEL[v]}</span>
+                          {v !== "all" && n > 0 && <span className="muted">· {n}</span>}
+                        </span>
+                        {leadFilter === v && <Check className="check" aria-hidden />}
+                      </button>
+                    );
+                  })}
                   <div className="menu-sep" />
                   <div className="menu-title">Nhãn trợ lý</div>
                   {(
@@ -543,6 +566,7 @@ export function InboxPage({
                 }
               />
             )}
+            {current.thread_type === "user" && <LeadSection key={`lead-${current.thread_id}`} threadId={current.thread_id} readOnly={readOnly} onChanged={load} />}
             {current.thread_type === "user" && <CareSection key={`care-${current.thread_id}`} threadId={current.thread_id} />}
             {current.thread_type === "user" && <CrmSection key={`crm-${current.thread_id}`} threadId={current.thread_id} />}
             <ScheduleSidebar
@@ -762,11 +786,14 @@ function Thread({
               </span>
               {conversation.handoff_reason && <span className="push">{conversation.handoff_reason}</span>}
             </div>
-            <p className="small muted">Trợ lý không trả lời hội thoại này tới {timeAndDay(conversation.handoff_until)}. Bạn trả lời khách ở ô bên dưới.</p>
+            <p className="small muted">
+              Trợ lý không trả lời hội thoại này tới {timeAndDay(conversation.handoff_until)}. Bạn trả lời khách ở ô bên dưới, hoặc bấm nút để trợ lý trả lời luôn tin
+              khách vừa nhắn (bỏ qua tin thoại, video trợ lý chưa nghe được).
+            </p>
             <div className="task-actions">
               <button
                 type="button"
-                onClick={() => api(`/api/zalo/conversations/${encodeURIComponent(id)}/resume`, { method: "POST" }).then(onChanged)}
+                onClick={() => api(`/api/zalo/conversations/${encodeURIComponent(id)}/resume`, { body: { answerNow: true } }).then(onChanged)}
               >
                 Cho trợ lý trả lời tiếp
               </button>

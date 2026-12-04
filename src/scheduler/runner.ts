@@ -42,6 +42,17 @@ export interface ScheduleComposer {
   draft(s: Schedule, target: ScheduleTarget, text: string): Promise<void>;
 }
 
+/**
+ * Tin của Nhiệm vụ (src/tasks): đi chung hàng chờ nhắn riêng — cùng giãn cách, cùng trần ngày (tính gộp), cùng giờ
+ * yên lặng. Tách interface để bộ chạy lịch không phụ thuộc module nhiệm vụ.
+ */
+export interface TaskSendQueue {
+  queueAccounts(now: number): number[];
+  sentSince(accountId: number, since: number): number;
+  next(accountId: number, now: number): { taskId: number; threadId: string; threadType: "user" | "group"; name: string; text: string } | null;
+  finishSend(item: { taskId: number; threadId: string; text: string }, error: string | null, now: number): void;
+}
+
 export const GRACE_MS = 30 * 60_000;
 export const TICK_MS = 15_000;
 
@@ -58,6 +69,8 @@ export class ScheduleRunner {
   private readonly memberNextAt = new Map<number, number>();
   /** Thay được trong test. */
   random: () => number = Math.random;
+  /** Hàng chờ tin nhiệm vụ (gắn sau khi tạo). */
+  tasks: TaskSendQueue | null = null;
 
   constructor(
     private readonly store: ScheduleStore,
@@ -109,12 +122,17 @@ export class ScheduleRunner {
   /** Gửi tối đa một tin nhắn riêng thành viên cho mỗi tài khoản, đúng giãn cách, trần ngày, giờ yên lặng. */
   async memberTick(now = Date.now()): Promise<void> {
     if (memberQuiet(now)) return;
-    for (const accountId of this.store.memberAccounts()) {
+    const accounts = new Set([...this.store.memberAccounts(), ...(this.tasks?.queueAccounts(now) ?? [])]);
+    for (const accountId of accounts) {
       if (now < (this.memberNextAt.get(accountId) ?? 0)) continue;
       if (!this.sender.isConnected(accountId)) continue;
-      if (this.store.memberSentSince(accountId, vnDayStart(now)) >= MEMBER_DAILY_CAP) continue;
+      const day = vnDayStart(now);
+      if (this.store.memberSentSince(accountId, day) + (this.tasks?.sentSince(accountId, day) ?? 0) >= MEMBER_DAILY_CAP) continue;
       const m = this.store.nextMemberSend(accountId);
-      if (!m) continue;
+      if (!m) {
+        if (await this.taskSend(accountId, now)) this.memberNextAt.set(accountId, now + MEMBER_GAP_MIN_MS + Math.floor(this.random() * (MEMBER_GAP_MAX_MS - MEMBER_GAP_MIN_MS)));
+        continue;
+      }
       const s = this.store.get(m.scheduleId);
       if (!s || s.status === "cancelled") {
         this.store.finishMemberSend(m.id, "cancelled", "Lịch đã huỷ", now);
@@ -133,6 +151,20 @@ export class ScheduleRunner {
       }
       this.memberNextAt.set(accountId, now + MEMBER_GAP_MIN_MS + Math.floor(this.random() * (MEMBER_GAP_MAX_MS - MEMBER_GAP_MIN_MS)));
     }
+  }
+
+  /** Gửi một tin nhiệm vụ của nick (nếu có). Trả true nếu đã thử gửi. */
+  private async taskSend(accountId: number, now: number): Promise<boolean> {
+    const item = this.tasks?.next(accountId, now);
+    if (!item) return false;
+    try {
+      await this.sender.send(accountId, { threadId: item.threadId, threadType: item.threadType, name: item.name }, item.text, [], { mentionAll: false, urgency: 0 });
+      this.tasks!.finishSend(item, null, now);
+    } catch (err) {
+      this.tasks!.finishSend(item, (err as Error).message, now);
+      this.log("Gửi tin nhiệm vụ lỗi", { task: item.taskId, error: (err as Error).message });
+    }
+    return true;
   }
 
   /** Đích "từng thành viên của nhóm": lấy danh sách hiện tại, xếp hàng mỗi người một tin; ghi một lượt tóm tắt. */

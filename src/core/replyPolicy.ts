@@ -109,6 +109,11 @@ export interface PolicyInput {
   callWords?: string[];
   /** Nhóm: lần cuối trợ lý trả lời chính người đang nhắn (ms, 0 = chưa) — hỏi tiếp không cần tag lại. */
   lastAnsweredSenderAt?: number;
+  /**
+   * Khách đang trả lời tin của một Nhiệm vụ: được trả lời dù chưa gắn tính cách (dùng tính cách của nhiệm vụ),
+   * hết số lượt thì chuyển cho chủ.
+   */
+  task?: { profile: Profile | null; turns: number; maxTurns: number };
 }
 
 export type Decision =
@@ -128,8 +133,9 @@ export function decide(i: PolicyInput): Decision {
 
   const r = resolveProfile(conv, i.profiles, i.labels, i.offTag);
   if (r.kind === "off") return { act: "skip", reason: "Hội thoại tắt bot" };
-  if (r.kind === "none") return { act: "skip", reason: "Hội thoại chưa gắn tính cách" };
-  const profile = r.profile;
+  const task = conv.thread_type === "user" ? i.task : undefined;
+  if (r.kind === "none" && !task?.profile) return { act: "skip", reason: "Hội thoại chưa gắn tính cách" };
+  const profile = r.kind === "profile" ? r.profile : task!.profile!;
   // Tin gộp ảnh / file + chữ vẫn có phần chữ (để biết có gọi trợ lý, có hỏi chuyện tiền không).
   const text = event.text ?? "";
   const media = nonTextKind(event);
@@ -160,6 +166,7 @@ export function decide(i: PolicyInput): Decision {
     }
   }
   if (!isGroup && text && isExactly(text, OPT_OUT)) return { act: "opt_out" };
+  if (task && task.turns >= task.maxTurns) return { act: "handoff", profile, reason: `đã trao đổi đủ ${task.maxTurns} lượt của nhiệm vụ` };
 
   // Ảnh / file (PDF, Word, txt, csv): trợ lý xem được nên trả lời. Sticker, tin thoại, video…: như cũ.
   // Chỉ sticker, không chữ: không cần trả lời (trước đây bị chuyển người thật 24 giờ). Sticker kèm chữ / ảnh thì trả lời phần kia.

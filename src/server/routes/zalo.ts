@@ -12,6 +12,7 @@ import { WAIT_LOOKBACK_MS, WAIT_REPLY_MS } from "../../core/waiting.js";
 import { DEFAULT_CALL_WORDS, GROUP_OWNER_TAKEOVER_MS, OWNER_TAKEOVER_MS } from "../../core/replyPolicy.js";
 import { DEFAULT_SEND_LIMITS, SEND_LIMIT_RANGE, limitsKey, normalizeLimits } from "../../core/sendLimits.js";
 import type { Settings } from "../settings.js";
+import type { LeadService } from "../../lead/service.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -30,6 +31,8 @@ export function registerAccountRoutes(
   isAdmin?: (accountId: number, userId: string) => boolean,
   /** Cấu hình (từ gọi trợ lý trong nhóm). */
   settings?: Settings,
+  /** Chấm điểm tiềm năng khách (mức + điểm hiện trong danh sách hội thoại). */
+  leads?: LeadService,
 ) {
   const fail = (err: unknown, code = 409) => Object.assign(new Error((err as Error).message), { statusCode: code });
   const svc = (req: FastifyRequest) => {
@@ -201,6 +204,7 @@ export function registerAccountRoutes(
     const carePlans = new Map((care?.list(req.accountId) ?? []).map((p) => [p.threadId, p]));
     const now = Date.now();
     const waiting = waitingFor(s, req.accountId, labels, now);
+    const leadMap = leads?.all(req.accountId, now);
     return {
       labelsAvailable: labels !== null,
       conversations: s.inbox.conversations().map((c) => {
@@ -224,6 +228,11 @@ export function registerAccountRoutes(
           })(),
           // Khách nhắn mà chưa ai trả lời quá 30 phút: mốc khách bắt đầu chờ (0 = không chờ).
           waitingReplySince: waiting.get(c.thread_id) ?? 0,
+          // Mức tiềm năng (chỉ chat riêng).
+          lead: (() => {
+            const l = c.thread_type === "user" ? leadMap?.get(c.thread_id) : undefined;
+            return l ? { level: l.level, score: l.score } : null;
+          })(),
           // Gợi ý gắn nhãn (AI đoán), chỉ khi hội thoại chưa có nhãn trợ lý.
           suggestion:
             r.kind === "none" && c.suggest_profile_id && !c.suggest_dismissed && list.some((p) => p.id === c.suggest_profile_id)

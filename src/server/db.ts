@@ -576,6 +576,110 @@ const MIGRATIONS: string[] = [
    ALTER TABLE drafts ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';`,
   // v26: chủ bật lại trợ lý khi trợ lý đang nhường vì chủ vừa nhắn tay. Tin chủ gửi trước mốc này không còn tính là "đang nhường".
   `ALTER TABLE conversations ADD COLUMN ai_resumed_at INTEGER NOT NULL DEFAULT 0;`,
+  // v27: Trợ lý nhân sự — một cuộc trò chuyện liên tục giữa chủ và trợ lý (trong app và Zalo), và điều chủ dặn nhớ lâu dài.
+  `CREATE TABLE agent_messages (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     role TEXT NOT NULL CHECK (role IN ('chu', 'tro_ly')),
+     who TEXT NOT NULL DEFAULT 'may',
+     channel TEXT NOT NULL DEFAULT 'app',
+     author TEXT NOT NULL DEFAULT '',
+     text TEXT NOT NULL,
+     cards TEXT NOT NULL DEFAULT '[]',
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX agent_messages_who ON agent_messages (who, id);
+   CREATE TABLE agent_memory (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     text TEXT NOT NULL,
+     source TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL
+   );`,
+  // v28: Nhiệm vụ — chủ giao cho Trợ lý (nhắn hỏi thăm / hỏi cảm nhận / giới thiệu sản phẩm tới một nhóm khách), duyệt rồi chạy.
+  `CREATE TABLE tasks (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     account_id INTEGER NOT NULL,
+     who TEXT NOT NULL DEFAULT 'may',
+     title TEXT NOT NULL,
+     goal TEXT NOT NULL DEFAULT 'khac',
+     brief TEXT NOT NULL DEFAULT '',
+     target TEXT NOT NULL DEFAULT '{}',
+     samples TEXT NOT NULL DEFAULT '[]',
+     max_turns INTEGER NOT NULL DEFAULT 3,
+     reply_days INTEGER NOT NULL DEFAULT 3,
+     profile_id INTEGER,
+     start_at INTEGER NOT NULL DEFAULT 0,
+     status TEXT NOT NULL DEFAULT 'cho_duyet' CHECK (status IN ('cho_duyet', 'dang_chay', 'tam_dung', 'xong', 'huy')),
+     skipped TEXT NOT NULL DEFAULT '[]',
+     report TEXT NOT NULL DEFAULT '',
+     created_at INTEGER NOT NULL,
+     approved_at INTEGER NOT NULL DEFAULT 0,
+     finished_at INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE task_recipients (
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     thread_type TEXT NOT NULL DEFAULT 'user',
+     name TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL DEFAULT 'cho_gui' CHECK (status IN ('cho_gui', 'da_gui', 'loi', 'bo_qua', 'da_tra_loi', 'can_ban', 'xong')),
+     text TEXT NOT NULL DEFAULT '',
+     error TEXT NOT NULL DEFAULT '',
+     sent_at INTEGER NOT NULL DEFAULT 0,
+     replied_at INTEGER NOT NULL DEFAULT 0,
+     summarized_at INTEGER NOT NULL DEFAULT 0,
+     outcome TEXT NOT NULL DEFAULT '',
+     flag TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (task_id, thread_id)
+   );
+   CREATE INDEX task_recipients_thread ON task_recipients (account_id, thread_id, status);
+   CREATE INDEX task_recipients_queue ON task_recipients (account_id, status);`,
+  // v29: Trợ lý — nhiều đoạn chat (mỗi người nhiều đoạn; đoạn Zalo, đề xuất sáng, báo cáo nhiệm vụ riêng) và file chủ gửi trong chat.
+  `CREATE TABLE agent_threads (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     who TEXT NOT NULL,
+     title TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL DEFAULT 'chat',
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE INDEX agent_threads_who ON agent_threads (who, updated_at);
+   ALTER TABLE agent_messages ADD COLUMN thread_id INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE agent_messages ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+   INSERT INTO agent_threads (who, title, kind, created_at, updated_at)
+     SELECT who, 'Trò chuyện', 'chat', MIN(created_at), MAX(created_at) FROM agent_messages GROUP BY who;
+   UPDATE agent_messages SET thread_id = (SELECT t.id FROM agent_threads t WHERE t.who = agent_messages.who);
+   CREATE INDEX agent_messages_thread ON agent_messages (thread_id, id);
+   CREATE TABLE agent_files (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     who TEXT NOT NULL,
+     name TEXT NOT NULL,
+     text TEXT NOT NULL,
+     bytes INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL
+   );`,
+  // v30: Chấm điểm tiềm năng khách — tín hiệu tự nhận từ tin khách (từ khoá) + chủ tick / bỏ tay, và mức gần nhất để biết khách vừa lên mức.
+  `CREATE TABLE lead_signals (
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     signal TEXT NOT NULL,
+     source TEXT NOT NULL CHECK (source IN ('auto', 'tay')),
+     on_off INTEGER NOT NULL DEFAULT 1,
+     at INTEGER NOT NULL,
+     quote TEXT NOT NULL DEFAULT '',
+     by TEXT NOT NULL DEFAULT '',
+     PRIMARY KEY (account_id, thread_id, signal, source)
+   );
+   CREATE TABLE lead_levels (
+     account_id INTEGER NOT NULL,
+     thread_id TEXT NOT NULL,
+     level TEXT NOT NULL,
+     score INTEGER NOT NULL DEFAULT 0,
+     prev_level TEXT NOT NULL DEFAULT '',
+     changed_at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (account_id, thread_id)
+   );`,
+  // v31: nhãn Zalo app đã gắn theo mức tiềm năng (đồng bộ mức sang nhãn để nhân viên thấy trên điện thoại).
+  `ALTER TABLE lead_levels ADD COLUMN zalo_label TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {

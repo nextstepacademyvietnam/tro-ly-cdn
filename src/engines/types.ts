@@ -9,6 +9,15 @@ export interface ChatMessage {
   content: string;
   /** Ảnh khách gửi kèm lượt này (file trên máy). Chữ trong `content` đã có nhãn "[Ảnh 1]"… ứng với thứ tự ảnh. */
   images?: ChatImage[];
+  /** File PDF (base64) gửi kèm, chỉ máy Claude đọc được (dùng để đọc chữ trong PDF ảnh chụp). */
+  pdfs?: string[];
+}
+
+/** Các khối PDF của hội thoại, dạng khối "document" của Claude. */
+export function pdfBlocks(messages: ChatMessage[]) {
+  return messages
+    .flatMap((m) => m.pdfs ?? [])
+    .map((data) => ({ type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data } }));
 }
 
 export interface ChatImage {

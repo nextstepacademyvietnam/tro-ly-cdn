@@ -86,6 +86,13 @@ export class Replier {
     route(accountId: number, event: InboundEvent, ownId: string): { thread: string; text: string | null } | null;
     handle(accountId: number, thread: string, text: string | null): Promise<void>;
   } | null = null;
+  /** Nhiệm vụ của Trợ lý (src/tasks): khách đang trả lời tin nhiệm vụ thì trợ lý trò chuyện theo mục tiêu. */
+  tasks: {
+    context(accountId: number, threadId: string): { turns: number; task: { maxTurns: number }; profile: Profile | null } | null;
+    promptBlock(c: never): string;
+    replied(accountId: number, threadId: string): void;
+    handedOff(accountId: number, threadId: string, who: string, reason: string): void;
+  } | null = null;
   /** Mỗi tin khách vừa ghi vào hộp thư (VD bắt số điện thoại khách để lại để gợi ý lưu CRM). */
   onCustomerMessage: ((accountId: number, event: InboundEvent) => void) | null = null;
   /** Giới hạn tự gửi của tài khoản (chủ chỉnh được); không gắn thì dùng mặc định. */
@@ -208,7 +215,10 @@ export class Replier {
     const profiles = this.profiles.list(accountId);
     let labels = await acc.labels();
     if (await this.applyGroupPersona(acc, conv, event, profiles, labels)) labels = await acc.labels();
+    if (!event.isSelf && conv.thread_type === "user") this.tasks?.replied(accountId, event.threadId);
+    const tctx = conv.thread_type === "user" ? (this.tasks?.context(accountId, event.threadId) ?? null) : null;
     const d = decide({
+      task: tctx ? { profile: tctx.profile, turns: tctx.turns, maxTurns: tctx.task.maxTurns } : undefined,
       event,
       conv,
       profiles,
@@ -255,6 +265,7 @@ export class Replier {
 
   private handoff(acc: ReplierAccount, event: InboundEvent, who: string, reason: string) {
     acc.inbox.setHandoff(event.threadId, this.now() + HANDOFF_MS, reason);
+    if (event.threadType === "user") this.tasks?.handedOff(acc.accountId, event.threadId, who, reason);
     this.store.supersede(acc.accountId, event.threadId);
     const quote = event.text ? `: "${event.text.slice(0, 160)}"` : "";
     const text = `${who} cần người thật (${reason})${quote}. Trợ lý dừng ở hội thoại này 24 giờ.`;
@@ -326,6 +337,11 @@ export class Replier {
     return out;
   }
 
+  private taskBlock(accountId: number, threadId: string): string {
+    const c = this.tasks?.context(accountId, threadId);
+    return c ? this.tasks!.promptBlock(c as never) : "";
+  }
+
   /** Khung chung + tính cách + lịch sử hội thoại → câu AI trả về (chưa tách thẻ). Lỗi AI ném ra ngoài. */
   private async generate(
     acc: ReplierAccount,
@@ -349,7 +365,8 @@ export class Replier {
       }) +
       "\n\n" +
       this.profiles.compose(profile.id, undefined, this.now()) +
-      (isGroup ? "" : customerBlock(this.customerNote?.(acc.accountId, t.threadId) ?? ""));
+      (isGroup ? "" : customerBlock(this.customerNote?.(acc.accountId, t.threadId) ?? "")) +
+      (isGroup ? "" : this.taskBlock(acc.accountId, t.threadId));
     return engine.generate({ system, messages });
   }
 
@@ -363,8 +380,18 @@ export class Replier {
     if (!acc) return false;
     const conv = acc.inbox.conversation(threadId);
     if (!conv) return false;
-    const last = acc.inbox.messages(threadId, 1)[0];
-    if (!last || last.direction !== "in") return false;
+    const tail = acc.inbox.messages(threadId, 30);
+    if (tail.at(-1)?.direction !== "in") return false;
+    // Tin khách nhắn liền sau tin cuối của bên mình: lấy tin mới nhất trợ lý đọc được (chữ, ảnh, file). Tin thoại /
+    // video (lý do thường gặp khiến hội thoại "chờ người thật") thì bỏ qua, nếu không bot lại chuyển người ngay.
+    let last: (typeof tail)[number] | undefined;
+    for (let i = tail.length - 1; i >= 0 && tail[i]!.direction === "in"; i--) {
+      if (!/voice|video|sticker/i.test(tail[i]!.kind)) {
+        last = tail[i];
+        break;
+      }
+    }
+    if (!last) return false;
     const event: InboundEvent = {
       threadId,
       threadType: conv.thread_type,
@@ -376,7 +403,8 @@ export class Replier {
       isSelf: false,
       mentions: [],
       msgType: last.kind,
-      receivedAt: last.created_at,
+      // Chủ bấm bật lại thì trả lời dù tin đã quá 10 phút (luật "tin cũ" chỉ để chặn tin Zalo gửi lại khi nối lại).
+      receivedAt: this.now(),
     };
     await this.process(accountId, event);
     return true;

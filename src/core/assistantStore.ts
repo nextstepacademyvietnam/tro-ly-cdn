@@ -27,7 +27,7 @@ export interface Notice {
   id: number;
   accountId: number;
   threadId: string;
-  kind: "handoff" | "error" | "conflict" | "opt_out" | "command" | "group_stop" | "draft" | "update" | "mkt" | "care";
+  kind: "handoff" | "error" | "conflict" | "opt_out" | "command" | "group_stop" | "draft" | "update" | "mkt" | "care" | "task" | "lead";
   text: string;
   createdAt: number;
   read: boolean;

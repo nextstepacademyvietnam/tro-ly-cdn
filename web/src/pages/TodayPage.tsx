@@ -1,5 +1,7 @@
+import { RisingLeads } from "../lead/Lead";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarClock, CheckCheck, ChevronRight, Clock, Hand, HeartHandshake, PencilLine, WifiOff } from "lucide-react";
+import { CalendarClock, CheckCheck, ChevronRight, Clock, Hand, HeartHandshake, ListChecks, PencilLine, WifiOff } from "lucide-react";
+import { STATUS_LABEL, TaskBar, type TaskView } from "./TasksPage";
 import { type Account, type BotState, type CarePlan, api } from "../api";
 import type { Schedule } from "../schedules/types";
 import { Avatar, waitLevel, waitText } from "../ui";
@@ -41,10 +43,13 @@ export function TodayPage({
   account,
   onOpenThread,
   onGo,
+  onOpenTask,
 }: {
   account?: Account;
   onOpenThread: (threadId: string, mode: "can" | "care") => void;
   onGo: (page: "hop" | "schedules" | "groups" | "settings" | "profiles") => void;
+  /** Có = người xem là chủ / quản lý: hiện thẻ Nhiệm vụ đang chạy. */
+  onOpenTask?: (id: number | null) => void;
 }) {
   const [convs, setConvs] = useState<Conv[] | null>(null);
   const [care, setCare] = useState<CarePlan[] | null>(null);
@@ -183,6 +188,8 @@ export function TodayPage({
         </section>
 
         <div className="today-side">
+          <RisingLeads onOpen={(id) => onOpenThread(id, "can")} />
+          {onOpenTask && <RunningTasks onOpen={onOpenTask} />}
           <section className="card today-mini" aria-labelledby="today-care-h">
             <div className="today-head">
               <HeartHandshake aria-hidden />
@@ -266,5 +273,45 @@ function Stat({ label, value, onClick }: { label: string; value: number; onClick
     </button>
   ) : (
     <div className="card today-stat">{inner}</div>
+  );
+}
+
+/** Thẻ "Nhiệm vụ đang chạy" (chủ / quản lý): tiến độ từng nhiệm vụ, số khách cần bạn. */
+function RunningTasks({ onOpen }: { onOpen: (id: number | null) => void }) {
+  const [tasks, setTasks] = useState<TaskView[] | null>(null);
+  useEffect(() => {
+    const load = () =>
+      api<{ tasks: TaskView[] }>("/api/tasks")
+        .then((r) => setTasks(r.tasks.filter((t) => t.status === "dang_chay" || t.status === "tam_dung" || t.status === "cho_duyet")))
+        .catch(() => setTasks([]));
+    void load();
+    const i = setInterval(load, 30_000);
+    return () => clearInterval(i);
+  }, []);
+  if (!tasks || tasks.length === 0) return null;
+  const need = tasks.reduce((n, t) => n + t.progress.needYou, 0);
+  return (
+    <section className="card today-mini" aria-labelledby="today-task-h">
+      <div className="today-head">
+        <ListChecks aria-hidden />
+        <h2 id="today-task-h">Nhiệm vụ</h2>
+        {need > 0 && <span className="today-count">{need} cần bạn</span>}
+      </div>
+      <ul className="today-list">
+        {tasks.slice(0, 4).map((t) => (
+          <li key={t.id}>
+            <button type="button" className="today-item today-task" onClick={() => onOpen(t.id)}>
+              <span className="n">
+                {t.title} <span className={`badge task-st-${t.status}`}>{STATUS_LABEL[t.status]}</span>
+              </span>
+              {t.status === "cho_duyet" ? <span className="s">{t.progress.total} người, đang chờ bạn duyệt</span> : <TaskBar p={t.progress} />}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="link small" onClick={() => onOpen(null)}>
+        Xem mọi nhiệm vụ
+      </button>
+    </section>
   );
 }

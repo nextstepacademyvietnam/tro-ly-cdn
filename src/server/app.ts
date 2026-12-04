@@ -23,6 +23,15 @@ import { OwnerAlerts } from "./ownerAlerts.js";
 import { AdminCommands, AdminStore } from "../admin/commands.js";
 import { Reports } from "../admin/reports.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { Agent } from "../agent/brain.js";
+import { AgentStore } from "../agent/store.js";
+import { registerAgentRoutes } from "./routes/agent.js";
+import { MorningSuggester } from "../agent/morning.js";
+import { TaskService } from "../tasks/service.js";
+import { TaskStore } from "../tasks/store.js";
+import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerLeadRoutes } from "./routes/leads.js";
+import { LeadService } from "../lead/service.js";
 import { OrgConnection } from "../org/connection.js";
 import { OrgLogin, type OrgIdentity } from "../org/login.js";
 import { Tunnel } from "../org/tunnel.js";
@@ -171,6 +180,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           orgName: req.user.org ? (org.info()?.orgName ?? "") : "",
           // Chủ máy: mật khẩu máy, hoặc email của người đã nối máy vào công ty.
           owner: !req.user.org || (orgLogin?.isDeviceOwner(req.user.org.userId) ?? false),
+          // Vai trong công ty (owner / manager / sales; "" khi đăng nhập bằng mật khẩu máy).
+          role: req.access?.role ?? "",
         }
       : null,
     // Màn đăng nhập hiện thêm "Đăng nhập bằng email công ty" khi máy đã nối công ty.
@@ -427,7 +438,31 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   registerAssistRoutes(app, { accounts, assist, replier, profiles, assistant, ownerAlerts });
 
-  registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings);
+  // Chấm điểm tiềm năng khách: tín hiệu tự nhận (Insight, từ khoá, lượt trả lời) + tick tay; báo khi khách lên Sẵn sàng mua.
+  const leads = new LeadService({
+    db: deps.db,
+    accountIds: () => accounts.list().map((a) => a.id),
+    getSetting: (k) => settings.get(k),
+    setSetting: (k, v) => settings.set(k, v),
+    onHot: (id, threadId, text) => {
+      assistant.notify(id, "lead", text, threadId);
+      ownerAlerts.alert(id, text);
+    },
+    zalo: {
+      connected: (id) => accounts.replierAccount(id)?.isConnected() ?? false,
+      setLabel: async (id, threadId, target, exclusive) => {
+        const acc = accounts.replierAccount(id);
+        if (!acc) throw new Error("nick không còn");
+        await acc.setLabel(threadId, "user", target, exclusive);
+      },
+      profileTags: (id) => profiles.list(id).map((p) => p.tag),
+    },
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  if (deps.dataDir) leads.start();
+  app.addHook("onClose", async () => leads.stop());
+  registerAccountRoutes(app, accounts, profiles, assistant, schedules.store, careStore, (id, u) => admins.isAdmin(id, u), settings, leads);
+  registerLeadRoutes(app, leads);
   // Phân quyền theo nick khi nhân viên đăng nhập bằng email công ty (sau khi đã biết req.accountId ở trên).
   const sharedIds = () =>
     new Set((deps.db.prepare("SELECT id FROM accounts WHERE org_shared = 1").all() as { id: number }[]).map((r) => r.id));
@@ -578,7 +613,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       for (const r of deps.db.prepare("SELECT uid FROM crm_zalo WHERE account_id = ? AND phone_hash = ? AND uid <> ''").all(id, hashPhone(p)) as { uid: string }[]) out.add(r.uid);
       return [...out];
     },
-    customerBrief: (id, threadId) => {
+    customerBrief: (id, threadId) => adminCustomerBrief(id, threadId),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  /** Tóm tắt một khách (hồ sơ chăm sóc, CRM, tin gần đây) cho lệnh Zalo và Trợ lý nhân sự. */
+  function adminCustomerBrief(id: number, threadId: string): string {
       const svc = accounts.get(id);
       const conv = svc.inbox.conversation(threadId);
       const p = careStore.get(id, threadId);
@@ -597,11 +636,90 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ]
         .filter(Boolean)
         .join("\n");
-    },
-    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
-  });
+  }
   replier.admin = adminCommands;
   registerAdminRoutes(app, { accounts, admins, reports });
+
+  // ---------- Trợ lý nhân sự: trò chuyện, hỏi số liệu, giao việc nhỏ (trang Trợ lý + Zalo Cloud của tôi) ----------
+  const agentStore = new AgentStore(deps.db);
+  // Nhiệm vụ: Trợ lý lập kế hoạch gửi tin, chủ duyệt, gửi qua hàng chờ an toàn của lịch gửi, khách trả lời thì trò chuyện theo mục tiêu.
+  const accountName = (id: number) => accounts.row(id)?.name ?? `Nick ${id}`;
+  const tasks = new TaskService({
+    db: deps.db,
+    store: new TaskStore(deps.db),
+    profiles,
+    account: (id) => accounts.replierAccount(id),
+    accountName,
+    groupMembers: (id, groupId) => accounts.groupMembers(id, groupId),
+    trackedGroups: (id) => groups.tracked(id),
+    excluded: (id) => [admins.cloudThread(id), ...admins.ids(id)].filter(Boolean),
+    findCustomers: (id, q) => {
+      const acc = accounts.replierAccount(id);
+      return acc ? adminCommands.findCustomers(id, acc, q) : [];
+    },
+    leadsAt: (id, levels) => leads.byLevels(id, levels as never).map((r) => ({ threadId: r.threadId, name: r.name })),
+    findByPhone: async (id, phones) => {
+      if (zaloMatcher) return zaloMatcher.lookupNow(id, phones);
+      // Chưa nối CRM (không có bộ tìm nền): tìm thẳng, tối đa 5 số một lần.
+      return accounts.get(id).channel.usersByPhones(phones.slice(0, 5));
+    },
+    notify: (id, text, threadId) => assistant.notify(id, "task", text, threadId),
+    alert: (id, text) => ownerAlerts.alert(id, text),
+    agentNote: (who, text, taskId) =>
+      void agentStore.add({ who, threadId: agentStore.ensureThread(who, "nhiem_vu", "Báo cáo nhiệm vụ"), role: "tro_ly", text, cards: [{ kind: "task", taskId }] }),
+    engine: engineOrNull,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  schedules.runner.tasks = tasks;
+  replier.tasks = tasks as never;
+  tasks.start();
+  app.addHook("onClose", async () => tasks.stop());
+  registerTaskRoutes(app, { tasks, accountIds: () => accounts.list().map((a) => a.id), accountName });
+  const agent = new Agent({
+    db: deps.db,
+    store: agentStore,
+    admin: adminCommands,
+    profiles,
+    assistant,
+    reports,
+    insight: insightStore,
+    groups,
+    accounts: { list: () => accounts.list(), account: (id) => accounts.replierAccount(id) },
+    customerBrief: (id, threadId) => adminCustomerBrief(id, threadId),
+    crm: () => crm,
+    engine: engineOrNull,
+    tasks,
+    leads,
+    faqSuggestions: (profileId) => assist.pendingSuggestions(profileId),
+    acceptSuggestion: (profileId, id) => void assist.decideSuggestion(profileId, id, true),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  adminCommands.agent = agent;
+  // Đề xuất việc mỗi sáng 8:00 (trang Trợ lý + Zalo Cloud của tôi).
+  const morning = new MorningSuggester({
+    db: deps.db,
+    store: agentStore,
+    insight: insightStore,
+    groups,
+    tasks: tasks.store,
+    accounts: { list: () => accounts.list(), account: (id) => accounts.replierAccount(id) },
+    careDueToday: (id, now) => careStore.dueToday(id, now),
+    alert: (id, text) => ownerAlerts.alert(id, text),
+    getSetting: (k) => settings.get(k),
+    setSetting: (k, v) => settings.set(k, v),
+    engine: engineOrNull,
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
+  if (deps.dataDir) morning.start();
+  app.addHook("onClose", async () => morning.stop());
+  registerAgentRoutes(app, {
+    agent,
+    engine: engineOrNull,
+    store: agentStore,
+    morning,
+    accountIds: () => accounts.list().map((a) => a.id),
+    log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+  });
 
   // ---------- Bản doanh nghiệp: nối máy này với công ty trên Supabase (tắt sẵn) ----------
   // Mở app ra Internet qua Cloudflare Tunnel (Cài đặt → Doanh nghiệp → Mở từ xa). Tắt sẵn.
@@ -631,6 +749,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           return { localId: a.id, name: a.name, zaloUid: st.ownId ?? a.own_id ?? "", state: st.state };
         }),
     log: (msg, extra) => app.log.warn(extra ?? {}, msg),
+    onSessionLost: (orgName, key) => {
+      if (settings.get<string>("org.sessionLostAlerted") === key) return;
+      settings.set("org.sessionLostAlerted", key);
+      const text = `Máy này mất kết nối với công ty "${orgName}" (phiên đăng nhập hết hạn, thường do máy tắt / ngủ đúng lúc đang làm mới phiên). Nick không đồng bộ lên trang quản lý, nhân viên đăng nhập bằng email chưa vào được. Vào Cài đặt → Doanh nghiệp → Ngắt kết nối rồi nối lại bằng mã kết nối và mã gửi về email.`;
+      for (const a of accounts.list()) assistant.notify(a.id, "error", text);
+      const first = accounts.list()[0];
+      if (first) ownerAlerts.alert(first.id, text);
+    },
   });
   if (deps.dataDir) org.start();
   app.addHook("onClose", async () => org.stop());

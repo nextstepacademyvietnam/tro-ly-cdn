@@ -116,6 +116,14 @@ export function parseActions(raw: string): AdminAction[] {
   return out;
 }
 
+/** Trợ lý nhân sự (src/agent): khi có, lệnh qua Zalo đi vào cùng bộ não với trang Trợ lý trong app. */
+export interface AdminAgent {
+  chatFromZalo(input: { accountId: number; thread: string; text: string; author: string; allAccounts: boolean }): Promise<{
+    text: string;
+    undo?: { what: string; run: () => Promise<void> | void }[];
+  }>;
+}
+
 export interface AdminDeps {
   admins: AdminStore;
   profiles: ProfileStore;
@@ -140,6 +148,8 @@ export class AdminCommands {
   private readonly now: () => number;
   private readonly undo = new Map<string, { what: string; run: () => Promise<void> | void }[]>();
   private readonly queues = new Map<string, Promise<void>>();
+  /** Gắn sau khi tạo (app.ts): có thì lệnh Zalo do Trợ lý nhân sự xử lý. */
+  agent: AdminAgent | null = null;
 
   constructor(private readonly d: AdminDeps) {
     this.now = d.now ?? Date.now;
@@ -198,6 +208,22 @@ export class AdminCommands {
       return this.say(acc, thread, `Đã hoàn tác: ${steps.map((s) => s.what).join("; ")}.`);
     }
     if (f === "giup" || f === "help" || f === "huong dan") return this.say(acc, thread, this.help(accountId));
+    if (this.agent) {
+      // Chính nick (Cloud của tôi) là chủ: trợ lý thấy mọi nick trên máy. Admin khác chỉ thấy nick này.
+      const self = thread === acc.ownId() || thread === this.d.admins.cloudThread(accountId);
+      const author = self ? acc.ownerName() : (acc.inbox.conversation(thread)?.name ?? "Admin");
+      try {
+        const r = await this.agent.chatFromZalo({ accountId, thread, text, author, allAccounts: self });
+        if (r.undo?.length) {
+          this.undo.set(key, r.undo);
+          return this.say(acc, thread, `${r.text}
+(Gõ "hoàn tác" nếu muốn huỷ.)`);
+        }
+        return this.say(acc, thread, r.text);
+      } catch (err) {
+        return this.say(acc, thread, `Trợ lý lỗi, chưa làm gì: ${(err as Error).message}`);
+      }
+    }
     const engine = this.d.engine();
     if (!engine) return this.say(acc, thread, "App chưa nối mô hình AI nên chưa hiểu được lệnh. Vào app, mục Mô hình AI.");
     let raw: string;
@@ -212,7 +238,7 @@ export class AdminCommands {
     const steps: { what: string; run: () => Promise<void> | void }[] = [];
     for (const a of actions) {
       try {
-        const r = await this.exec(accountId, acc, a);
+        const r = await this.execAction(accountId, acc, a);
         if (r.text) done.push(r.text);
         if (r.undo) steps.push(r.undo);
       } catch (err) {
@@ -300,7 +326,8 @@ export class AdminCommands {
     return hits.map((c) => ({ threadId: c.thread_id, name: c.name }));
   }
 
-  private async exec(
+  /** Làm một hành động (dùng chung với Trợ lý nhân sự trong app). */
+  async execAction(
     accountId: number,
     acc: ReplierAccount,
     a: AdminAction,

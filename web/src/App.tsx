@@ -24,6 +24,7 @@ import {
   UserRound,
   Lightbulb,
   UsersRound,
+  ListChecks,
 } from "lucide-react";
 import { type Account, LEVEL_LABEL, type Notice, api, can, prefs, setCurrentAccount, setCurrentPerms } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
@@ -40,24 +41,29 @@ import { OverviewPage } from "./pages/mkt/OverviewPage";
 import { ChannelsPage } from "./pages/mkt/ChannelsPage";
 import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
 import { InsightPage } from "./pages/InsightPage";
+import { type AgentTab, AgentPage } from "./pages/AgentPage";
+import { type SendFilter, SendPage } from "./pages/TasksPage";
 import "./mkt.css";
 import "./care.css";
 
 type Status = {
   hasAdmin: boolean;
   /** kind "org": nhân viên đăng nhập bằng email công ty; owner = chủ máy (toàn quyền). */
-  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean } | null;
+  user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean; role?: string } | null;
   version?: string;
   features?: { mkt?: boolean };
 };
-export type Page = "homnay" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
+export type Page = "homnay" | "troly" | "guitin" | "nhiemvu" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
 
 const TITLES: Record<Page, string> = {
   homnay: "Hôm nay",
+  troly: "Trợ lý",
+  guitin: "Gửi tin",
+  nhiemvu: "Gửi tin",
   hop: "Hộp thư",
-  schedules: "Lịch gửi",
+  schedules: "Gửi tin",
   groups: "Nhóm Zalo",
   insight: "Insight khách hàng",
   profiles: "Tính cách",
@@ -98,6 +104,7 @@ const LEGACY: Record<string, [Page, InboxMode | SettingsTab | null]> = {
 function resolve(p: string | null): [Page, InboxMode | SettingsTab | null] | null {
   if (!p) return null;
   if (p in LEGACY) return LEGACY[p]!;
+  if (p === "schedules" || p === "nhiemvu") return ["guitin", null];
   return p in TITLES ? [p as Page, null] : null;
 }
 function savedPage(): [Page, InboxMode | SettingsTab | null] {
@@ -177,10 +184,20 @@ export function App() {
     prefs.set("account", String(id));
     setAccountId(id);
   };
-  const go = (p: Page) => {
+  const go = (p0: Page) => {
+    // Lịch gửi và Nhiệm vụ đã gộp thành Gửi tin: đường dẫn / nút cũ mở đúng trang mới.
+    const p: Page = p0 === "schedules" || p0 === "nhiemvu" ? "guitin" : p0;
+    if (p0 === "schedules") setSendFilter("chay");
     prefs.set("tab", p);
     setPage(p);
     setMenuOpen(false);
+  };
+  const [openTask, setOpenTask] = useState<number | null>(null);
+  const [sendFilter, setSendFilter] = useState<SendFilter | undefined>(undefined);
+  const [agentTab, setAgentTab] = useState<AgentTab>(() => (prefs.get("agentTab") === "tinhcach" ? "tinhcach" : "chat"));
+  const chooseAgentTab = (t: AgentTab) => {
+    prefs.set("agentTab", t);
+    setAgentTab(t);
   };
   const goInbox = (m: InboxMode, threadId?: string) => {
     prefs.set("inbox", m);
@@ -216,7 +233,10 @@ export function App() {
   // Ô quyền (kiểu Pancake) trên nick đang chọn: Lịch gửi & Nhóm cần ô lich_gui, Tính cách cần tinh_cach, Insight cần so_lieu.
   setCurrentPerms(isOwner ? null : current?.perms);
   const pagePerm: Partial<Record<Page, Parameters<typeof can>[0]>> = { schedules: "lich_gui", groups: "lich_gui", profiles: "tinh_cach", insight: "so_lieu" };
-  const allowed = (p: Page) => isOwner || !pagePerm[p] || can(pagePerm[p]!);
+  // Trợ lý nhân sự: chủ máy, chủ công ty, quản lý.
+  const manager = isOwner || status?.user?.role === "owner" || status?.user?.role === "manager";
+  const allowed = (p: Page) =>
+    p === "troly" || p === "nhiemvu" ? manager : p === "guitin" ? manager || can("lich_gui") : isOwner || !pagePerm[p] || can(pagePerm[p]!);
   if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
@@ -301,11 +321,13 @@ export function App() {
             )}
           </Popover>
           {nav("homnay", House, current?.needsAction)}
+          {allowed("troly") && nav("troly", Bot)}
+
           {nav("hop", MessagesSquare, current?.unreadConversations)}
-          {allowed("schedules") && nav("schedules", CalendarClock, current?.activeSchedules)}
+          {allowed("guitin") && nav("guitin", CalendarClock, current?.activeSchedules)}
           {allowed("groups") && nav("groups", UsersRound, current?.trackedGroups)}
           {allowed("insight") && nav("insight", Lightbulb)}
-          {allowed("profiles") && nav("profiles", Sparkles)}
+          {allowed("profiles") && !manager && nav("profiles", Sparkles)}
           {mktOn && (
             <>
               <div className="nav-section">MKT</div>
@@ -394,6 +416,7 @@ export function App() {
                   account={current}
                   onOpenThread={(id, m) => goInbox(m, id)}
                   onGo={(p) => (p === "settings" ? goSettings("zalo") : p === "hop" ? goInbox("can") : go(p))}
+                  onOpenTask={allowed("nhiemvu") ? (id) => (setOpenTask(id), go("guitin")) : undefined}
                 />
               </div>
             )}
@@ -410,14 +433,35 @@ export function App() {
                 onGoAccounts={() => goSettings("zalo")}
               />
             )}
-            {page === "schedules" && (
-              <div className="page">
-                <SchedulesPage />
-              </div>
-            )}
             {page === "groups" && (
               <div className="page">
                 <GroupsPage account={current} onGoAccounts={() => goSettings("zalo")} />
+              </div>
+            )}
+            {page === "troly" && (
+              <div className="page">
+                <AgentPage
+                  tab={agentTab}
+                  onTab={chooseAgentTab}
+                  accounts={accounts}
+                  accountId={accountId!}
+                  onNeedEngine={() => goSettings("models")}
+                  onOpenTask={(id) => (setOpenTask(id), go("guitin"))}
+                />
+              </div>
+            )}
+            {(page === "guitin" || page === "nhiemvu" || page === "schedules") && (
+              <div className="page">
+                <SendPage
+                  openId={openTask}
+                  canTasks={manager}
+                  initialFilter={sendFilter}
+                  onAsk={() => (setOpenTask(null), chooseAgentTab("chat"), go("troly"))}
+                  onOpenThread={(acc, threadId) => {
+                    if (acc !== accountId) chooseAccount(acc);
+                    goInbox("all", threadId);
+                  }}
+                />
               </div>
             )}
             {page === "insight" && (

@@ -38,23 +38,32 @@ export function useUpdate() {
     return () => clearInterval(t);
   }, [load, busy(status)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // App đã tắt để đổi bản: hỏi /api/status tới khi có số bản khác bản cũ (hoặc app quay về bản cũ).
+  // App đã tắt để đổi bản: hỏi /api/status tới khi có số bản khác bản cũ (hoặc app quay về bản cũ) rồi tải lại trang.
+  // Vòng hỏi giữ trong ref, không gắn vào trạng thái: trước đây vòng hỏi /api/update (mỗi giây) thấy app mới đã lên, đổi
+  // trạng thái, làm vòng này bị huỷ trước khi kịp tải lại trang → hộp cập nhật kẹt ở "đang khởi động lại", không đóng được.
   const waitingFrom = useRef<string | null>(null);
   useEffect(() => {
     if (status?.state !== "restarting" || waitingFrom.current) return;
     waitingFrom.current = status.current;
     setRestarting(true);
     let wentDown = false;
+    const started = Date.now();
     const t = setInterval(async () => {
       try {
         const s = await api<{ version: string }>("/api/status");
-        if (s.version !== waitingFrom.current || wentDown) location.reload();
+        // Quá 3 phút vẫn chưa thấy đổi: tải lại trang cho người dùng thấy trạng thái thật, không kẹt mãi.
+        if (s.version !== waitingFrom.current || wentDown || Date.now() - started > 180_000) location.reload();
       } catch {
         wentDown = true;
       }
     }, 1500);
-    return () => clearInterval(t);
+    // Không trả hàm dọn: vòng này chỉ dừng khi trang tải lại.
+    void t;
   }, [status?.state, status?.current]);
+  // App mới đã trả lời /api/update (không còn "restarting"): tải lại trang ngay, khỏi chờ vòng hỏi trên.
+  useEffect(() => {
+    if (waitingFrom.current && status && status.state !== "restarting") location.reload();
+  }, [status?.state, status?.current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { status, setStatus, load, restarting };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt, extractText } from "./documents.js";
+import { buildSystemPrompt, extractText, readScannedPdf } from "./documents.js";
 
 describe("đọc file hướng dẫn", () => {
   it("txt/md: bỏ BOM, chuẩn hoá NFC và dòng trống", async () => {
@@ -13,6 +13,22 @@ describe("đọc file hướng dẫn", () => {
     await expect(extractText("trong.txt", Buffer.from("   "))).rejects.toThrow(/không có nội dung/);
     await expect(extractText("cu.docx", Buffer.from("không phải zip"))).rejects.toThrow(/Word/);
     await expect(extractText("hong.pdf", Buffer.from("không phải pdf"))).rejects.toThrow(/PDF/);
+  });
+
+  it("PDF ảnh chụp: máy Claude đọc chữ (gửi kèm PDF), máy khác báo rõ", async () => {
+    const pdf = Buffer.from("%PDF-1.4 anh");
+    let seen: string[] | undefined;
+    const claude = {
+      kind: "claude-code" as const,
+      generate: async (req: { messages: { pdfs?: string[] }[] }) => ((seen = req.messages[0].pdfs), "Bảng giá\r\n\r\n\r\nKhoá A"),
+    };
+    expect(await readScannedPdf(claude, pdf)).toBe("Bảng giá\n\nKhoá A");
+    expect(seen).toEqual([pdf.toString("base64")]);
+    const codex = { kind: "codex" as const, generate: async () => "x" };
+    await expect(readScannedPdf(codex, pdf)).rejects.toThrow(/chưa đọc được PDF ảnh/);
+    await expect(readScannedPdf(null, pdf)).rejects.toThrow(/chưa đọc được PDF ảnh/);
+    const fails = { kind: "anthropic-api" as const, generate: async () => Promise.reject(new Error("hết lượt")) };
+    await expect(readScannedPdf(fails, pdf)).rejects.toThrow(/hết lượt/);
   });
 
   it("ghép hướng dẫn và tài liệu", () => {

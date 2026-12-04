@@ -33,8 +33,12 @@ export class ZaloService {
     // Ảnh / file tải về chỉ giữ 30 ngày (tin nhắn vẫn còn): dọn lúc mở và mỗi ngày một lần.
     setTimeout(() => cleanupMedia(this.mediaDir), 60_000).unref();
     setInterval(() => cleanupMedia(this.mediaDir), 86_400_000).unref();
-    this.channel.on("inbound", (event, { sentByApp }) => {
-      void this.onInbound(event, sentByApp).catch((err) => this.log?.error({ err }, "Lỗi ghi tin Zalo"));
+    this.channel.lastSeen = (type) => this.inbox.lastSeen(type);
+    this.channel.on("inbound", (event, { sentByApp, backfill }) => {
+      void this.onInbound(event, sentByApp, backfill).catch((err) => this.log?.error({ err }, "Lỗi ghi tin Zalo"));
+    });
+    this.channel.on("backfill", (b) => {
+      this.log?.info(b, "Zalo gửi bù tin lúc mất kết nối");
     });
     this.channel.on("status", (s) => {
       this.log?.info({ state: s.state, error: s.error }, "Zalo");
@@ -43,7 +47,13 @@ export class ZaloService {
     });
   }
 
-  private async onInbound(event: InboundEvent, sentByApp: boolean) {
+  /**
+   * Tin lấy bù (lúc mất kết nối) quá BACKFILL_REPLY_MS thì chỉ ghi vào hộp thư, không đưa bộ trả lời AI: tránh trợ lý
+   * trả lời khách sau vài tiếng, hay chen vào hội thoại chủ đã trả lời trên điện thoại. Khách chờ vẫn hiện ở Hộp thư.
+   */
+  static readonly BACKFILL_REPLY_MS = 10 * 60_000;
+
+  private async onInbound(event: InboundEvent, sentByApp: boolean, backfill = false) {
     let name: string | undefined;
     if (event.threadType === "group") name = await this.channel.groupName(event.threadId);
     else if (!event.isSelf && event.senderId === event.threadId) name = event.displayName;
@@ -58,6 +68,7 @@ export class ZaloService {
       if (att.error) this.log?.warn({ threadId: event.threadId, error: att.error }, "Ảnh / file khách gửi");
       this.inbox.setAttachment(event.threadId, event.messageId, JSON.stringify(att));
     }
+    if (backfill && Date.now() - event.receivedAt > ZaloService.BACKFILL_REPLY_MS) return;
     this.onRecorded?.(event, sentByApp);
   }
 

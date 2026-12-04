@@ -74,6 +74,35 @@ export class ZaloMatcher {
     this.d.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`crm.zaloUsage.${accountId}`, JSON.stringify(u));
   }
 
+  /**
+   * Tìm ngay vài số (VD chủ giao Trợ lý nhắn một khách theo số), tính chung trần an toàn với lượt tìm nền.
+   * Hết trần / đang nghỉ thì báo lỗi rõ, không gọi Zalo.
+   */
+  async lookupNow(accountId: number, phones: string[]): Promise<Map<string, { uid: string; name: string }>> {
+    const acc = this.d.account(accountId);
+    if (!acc?.isConnected()) throw new Error("Zalo của nick đang mất kết nối, chưa tìm được theo số");
+    const u = this.use(accountId);
+    const left = u.pausedUntil > this.now() ? 0 : Math.max(0, Math.min(BATCH, PER_HOUR - u.hour.length, PER_DAY - u.dayCount));
+    if (!left) throw new Error(`Zalo đang giới hạn tìm theo số điện thoại (tối đa ${PER_HOUR} số/giờ, ${PER_DAY} số/ngày mỗi nick), thử lại sau ít phút`);
+    const batch = phones.slice(0, left);
+    let found: Map<string, { uid: string; name: string }>;
+    try {
+      found = await acc.usersByPhones(batch);
+    } catch (err) {
+      u.strikes = (u.strikes ?? 0) + 1;
+      u.pausedUntil = this.now() + Math.min(MAX_PAUSE_MS, PAUSE_MS * 2 ** (u.strikes - 1));
+      u.lastError = (err as Error).message.slice(0, 200);
+      this.save(accountId, u);
+      throw new Error(`Zalo chưa cho tìm theo số lúc này: ${u.lastError}`);
+    }
+    const now = this.now();
+    u.dayCount += batch.length;
+    for (let i = 0; i < batch.length; i++) u.hour.push(now);
+    if (found.size) u.strikes = 0;
+    this.save(accountId, u);
+    return found;
+  }
+
   /** Số còn được tìm ngay lúc này cho nick (0 nếu đang nghỉ, giờ yên lặng, hết trần). */
   room(accountId: number): number {
     const u = this.use(accountId);

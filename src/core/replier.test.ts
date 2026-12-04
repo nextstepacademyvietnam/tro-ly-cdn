@@ -328,6 +328,28 @@ describe("luồng trả lời", () => {
     expect(t.calls).toHaveLength(2);
   });
 
+  it("khách gửi tin thoại (chờ người thật) rồi nhắn thêm chữ; chủ bật lại sau hơn 10 phút: trợ lý trả lời tin chữ mới nhất, không chuyển người lại", async () => {
+    const t = setup({ sendMode: "auto" });
+    // Tin thoại làm trợ lý chuyển người, khách nhắn thêm chữ lúc đang chờ — tất cả đã hơn 10 phút.
+    t.inbox.recordInbound(ev({ messageId: "v1", text: null, isText: false, msgType: "chat.voice", receivedAt: NOW - 20 * 60_000 }));
+    t.inbox.setHandoff("u1", NOW + 86_400_000, "Khách gửi tin thoại");
+    t.inbox.recordInbound(ev({ messageId: "t1", text: "Nhà thuốc", receivedAt: NOW - 16 * 60_000 }));
+    t.inbox.recordInbound(ev({ messageId: "t2", text: "Bất động sản", receivedAt: NOW - 15 * 60_000 }));
+    t.inbox.resumeAi("u1", NOW);
+    expect(await t.replier.answerNow(1, "u1")).toBe(true);
+    expect(t.calls).toHaveLength(1);
+    expect(t.sent).toHaveLength(1);
+    expect(t.inbox.conversation("u1")!.handoff_until).toBe(0);
+  });
+
+  it("chỉ có tin thoại chưa ai trả lời: bật lại không tự chuyển người lại, chờ khách nhắn chữ", async () => {
+    const t = setup({ sendMode: "auto" });
+    await t.receive(ev({ text: null, isText: false, msgType: "chat.voice", receivedAt: NOW - 60_000 }));
+    t.inbox.resumeAi("u1", NOW);
+    expect(await t.replier.answerNow(1, "u1")).toBe(false);
+    expect(t.inbox.conversation("u1")!.handoff_until).toBe(0);
+  });
+
   it("bật lại trợ lý rồi chủ lại nhắn tay: trợ lý lại nhường như thường", async () => {
     const t = setup({ sendMode: "auto" });
     t.inbox.recordInbound(ev({ isSelf: true, senderId: OWN, text: "Dạ em chào chị", receivedAt: NOW - 300_000 }));

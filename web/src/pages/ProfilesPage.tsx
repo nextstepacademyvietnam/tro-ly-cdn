@@ -28,13 +28,27 @@ const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 const todayVN = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 /** Trang Tính cách: nhiều hồ sơ, mỗi hồ sơ gắn một nhãn Zalo; hướng dẫn AI chia 4 tầng theo mức độ thay đổi. */
-export function ProfilesPage({ accounts, accountId, onNeedEngine }: { accounts: Account[]; accountId: number; onNeedEngine: () => void }) {
+export function ProfilesPage({
+  accounts,
+  accountId,
+  onNeedEngine,
+  initialSelected,
+  onAskAgent,
+}: {
+  accounts: Account[];
+  accountId: number;
+  onNeedEngine: () => void;
+  /** Mở sẵn tính cách này (từ cột "Bot trả lời khách" ở trang Trợ lý). */
+  initialSelected?: number | null;
+  /** Có = người xem dùng được Trợ lý: thay khung "Tối ưu với AI" bằng nút nhờ trợ lý sửa. */
+  onAskAgent?: (text: string) => void;
+}) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [offTag, setOffTag] = useState("Không bot");
   const [labels, setLabels] = useState<string[]>([]);
   const [labelsConnected, setLabelsConnected] = useState(true);
   const [labelCounts, setLabelCounts] = useState<Record<string, number>>({});
-  const [selected, setSelected] = useState<number | "new" | null>(null);
+  const [selected, setSelected] = useState<number | "new" | null>(initialSelected ?? null);
   const [copying, setCopying] = useState(false);
 
   const load = useCallback(async () => {
@@ -55,7 +69,7 @@ export function ProfilesPage({ accounts, accountId, onNeedEngine }: { accounts: 
   }, [load]);
 
   const current = typeof selected === "number" ? profiles.find((p) => p.id === selected) : undefined;
-  const editorProps = { labels, labelCounts, labelsConnected, offTag, onNeedEngine };
+  const editorProps = { labels, labelCounts, labelsConnected, offTag, onNeedEngine, onAskAgent };
 
   return (
     <section className="profiles">
@@ -159,6 +173,7 @@ function ProfileEditor({
   onSaved,
   onDeleted,
   onNeedEngine,
+  onAskAgent,
 }: {
   profile?: Profile;
   labels: string[];
@@ -168,6 +183,7 @@ function ProfileEditor({
   onSaved: (id: number) => void;
   onDeleted?: () => void;
   onNeedEngine: () => void;
+  onAskAgent?: (text: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(profile ? toDraft(profile) : EMPTY);
   const [saved, setSaved] = useState<Draft>(profile ? toDraft(profile) : EMPTY);
@@ -367,18 +383,31 @@ function ProfileEditor({
       <div className="split-side card">
         {profile ? (
           <>
-            <div className="seg">
-              <button className={side === "test" ? "active" : ""} onClick={() => setSide("test")}>
-                Chat thử
-              </button>
-              <button className={side === "optimize" ? "active" : ""} onClick={() => setSide("optimize")}>
-                ✨ Tối ưu với AI
-              </button>
-            </div>
+            {onAskAgent ? (
+              <div className="row between">
+                <strong>Thử làm khách</strong>
+                <button
+                  type="button"
+                  className="small-btn"
+                  onClick={() => onAskAgent(`Em xem tính cách "${profile.name}" (mã ${profile.id}) giúp chị: còn thiếu gì, chỗ nào chưa ổn, đề xuất sửa theo từng tầng.`)}
+                >
+                  ✨ Nhờ trợ lý sửa
+                </button>
+              </div>
+            ) : (
+              <div className="seg">
+                <button className={side === "test" ? "active" : ""} onClick={() => setSide("test")}>
+                  Chat thử
+                </button>
+                <button className={side === "optimize" ? "active" : ""} onClick={() => setSide("optimize")}>
+                  ✨ Tối ưu với AI
+                </button>
+              </div>
+            )}
             <div hidden={side !== "test"}>
               <TestChat profileId={profile.id} identity={draft.identity} onNeedEngine={onNeedEngine} />
             </div>
-            <div hidden={side !== "optimize"}>
+            <div hidden={side !== "optimize" || Boolean(onAskAgent)}>
               <OptimizeChat
                 profileId={profile.id}
                 identity={draft.identity}
@@ -844,7 +873,7 @@ function ChatBox({ chat, placeholder, empty, renderExtra }: { chat: ReturnType<t
   );
 }
 
-function TestChat({ profileId, identity, onNeedEngine }: { profileId: number; identity: Identity; onNeedEngine: () => void }) {
+export function TestChat({ profileId, identity, onNeedEngine }: { profileId: number; identity: Identity; onNeedEngine: () => void }) {
   const chat = useChat(`/api/profiles/${profileId}/chat`, identity, onNeedEngine);
   return (
     <ChatBox

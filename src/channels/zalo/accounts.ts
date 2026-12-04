@@ -109,6 +109,7 @@ export class AccountManager {
     svc.onOwnerSent = (threadId) => this.replier?.ownerReplied(id, threadId);
     svc.channel.on("typing", (t) => this.replier?.onTyping(id, t.threadId, t.senderId));
     svc.channel.on("group", (change) => this.onGroupChange?.(id, change));
+    svc.channel.on("backfill", (b) => this.log("Zalo gửi bù tin lúc mất kết nối", { account: id, ...b }));
     svc.channel.on("status", (s) => {
       this.log("Zalo", { account: id, state: s.state, error: s.error });
       if (s.state !== "connected" || !s.ownId) return;
