@@ -20,11 +20,15 @@ export interface CompanyCtx {
   anonKey: string;
   /** Người đang dùng app (Supabase user id). */
   userId: string;
+  /** Mã máy đang chạy app này (không cho gỡ chính nó). */
+  deviceId?: string;
 }
 
 export interface CompanyView {
   orgName: string;
   me: { userId: string; role: Role | ""; manager: boolean };
+  /** Máy đang mở app này. */
+  thisDevice: string;
   members: { user_id: string; role: Role; display_name: string; email: string; joined_at: string; locked?: boolean }[];
   invites: { code: string; role: Role; expires_at: string; max_uses: number; uses: number }[];
   devices: { id: string; user_id: string; name: string; app_version: string; nicks: { name: string; state: string }[]; last_seen: string; remote_url?: string | null }[];
@@ -75,6 +79,7 @@ export async function loadCompany(c: CompanyCtx): Promise<CompanyView> {
   return {
     orgName: c.orgName,
     me: { userId: c.userId, role, manager },
+    thisDevice: c.deviceId ?? "",
     members,
     invites,
     devices: must(d as Res<CompanyView["devices"]>, "Đọc máy").map((x) => ({ ...x, nicks: Array.isArray(x.nicks) ? x.nicks : [] })),
@@ -138,6 +143,24 @@ export async function removeMember(c: CompanyCtx, userId: string) {
   const res = (await c.client.from("members").delete().eq("org_id", c.orgId).eq("user_id", userId).select("user_id")) as Res<unknown[]>;
   ok(res, "Không gỡ được");
   if (!res.data?.length) throw new Error("Bạn không có quyền gỡ người này");
+}
+
+/** Máy nào bật app trong 15 phút qua thì coi là đang chạy (gỡ đi nó tự ghi lại ở lần báo sau). */
+const DEVICE_ONLINE_MS = 15 * 60_000;
+
+/**
+ * Gỡ một máy khỏi danh sách (máy cũ, máy đã cài lại, máy đã thanh lý). Nick thuộc công ty của máy đó và quyền đã giao
+ * trên các nick ấy mất theo (Supabase xoá dây chuyền). Không gỡ máy đang mở app, không gỡ máy còn đang chạy.
+ */
+export async function removeDevice(c: CompanyCtx, deviceId: string, now = Date.now()) {
+  if (c.deviceId && deviceId === c.deviceId) throw new Error("Đây là máy bạn đang dùng. Muốn rời công ty thì vào Cài đặt → Doanh nghiệp → Ngắt kết nối.");
+  const found = (await c.client.from("devices").select("id, last_seen").eq("org_id", c.orgId).eq("id", deviceId).maybeSingle()) as Res<{ last_seen: string }>;
+  ok(found, "Không đọc được máy");
+  if (!found.data) throw new Error("Máy này không còn trong danh sách");
+  if (now - Date.parse(found.data.last_seen) < DEVICE_ONLINE_MS) throw new Error("Máy này đang chạy, gỡ đi nó sẽ tự hiện lại. Tắt app trên máy đó (hoặc ngắt kết nối) trước.");
+  const res = (await c.client.from("devices").delete().eq("org_id", c.orgId).eq("id", deviceId).select("id")) as Res<unknown[]>;
+  ok(res, "Không gỡ được máy");
+  if (!res.data?.length) throw new Error("Bạn không có quyền gỡ máy này (chỉ chủ máy, chủ công ty, quản lý)");
 }
 
 export async function transferOwner(c: CompanyCtx, userId: string) {

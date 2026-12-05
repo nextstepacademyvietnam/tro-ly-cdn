@@ -5,6 +5,7 @@ import {
   createInvite,
   loadCompany,
   removeGrant,
+  removeDevice,
   removeMember,
   revokeInvite,
   transferOwner,
@@ -28,7 +29,7 @@ export function registerCompanyRoutes(
   const ctx = async (req: FastifyRequest): Promise<CompanyCtx> => {
     const info = d.org.info();
     if (!info) throw fail(new Error("Máy này chưa nối công ty. Vào Cài đặt → Doanh nghiệp để nối."), 409);
-    const base = { orgId: info.orgId, orgName: info.orgName, url: info.url, anonKey: info.anonKey };
+    const base = { orgId: info.orgId, orgName: info.orgName, url: info.url, anonKey: info.anonKey, deviceId: info.deviceId };
     const who = req.user?.org;
     const login = d.orgLogin();
     if (who && login && !login.isDeviceOwner(who.userId)) {
@@ -82,6 +83,14 @@ export function registerCompanyRoutes(
     run(req, async (c) => {
       await transferOwner(c, req.params.userId);
       void d.org.heartbeat();
+      return { ok: true };
+    }),
+  );
+
+  app.delete<{ Params: { id: string } }>("/api/company/devices/:id", async (req) =>
+    run(req, async (c) => {
+      await removeDevice(c, req.params.id);
+      d.orgLogin()?.forget();
       return { ok: true };
     }),
   );

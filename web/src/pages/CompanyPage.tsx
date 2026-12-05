@@ -20,6 +20,7 @@ interface Member {
 interface Company {
   orgName: string;
   me: { userId: string; role: Role | ""; manager: boolean };
+  thisDevice: string;
   members: Member[];
   invites: { code: string; role: Role; expires_at: string; max_uses: number; uses: number }[];
   devices: { id: string; user_id: string; name: string; app_version: string; nicks: { name: string; state: string }[]; last_seen: string; remote_url?: string | null }[];
@@ -130,7 +131,7 @@ export function CompanyPage({ tab, onTab, onGoOrg }: { tab: CompanyTab; onTab: (
       {error && <div className="notice bad small">{error}</div>}
       {tab === "nick" && <NickTab c={c} byId={byId} busy={busy} act={act} />}
       {tab === "nguoi" && <MemberTab c={c} busy={busy} act={act} />}
-      {tab === "may" && <DeviceTab c={c} byId={byId} />}
+      {tab === "may" && <DeviceTab c={c} byId={byId} busy={busy} act={act} />}
     </div>
   );
 }
@@ -491,7 +492,21 @@ function MemberTab({ c, busy, act }: { c: Company; busy: boolean; act: Act }) {
 }
 
 /** Các máy đang chạy app của công ty: ai, phiên bản nào, nick nào, còn bật không. */
-function DeviceTab({ c, byId }: { c: Company; byId: Map<string, Member> }) {
+function DeviceTab({ c, byId, busy, act }: { c: Company; byId: Map<string, Member>; busy: boolean; act: Act }) {
+  // Gỡ được: máy đã tắt (máy đang chạy gỡ đi sẽ tự hiện lại), không phải máy đang dùng; chủ máy hoặc chủ / quản lý công ty.
+  const canRemove = (d: Company["devices"][number]) => d.id !== c.thisDevice && !online(d.last_seen) && (c.me.manager || d.user_id === c.me.userId);
+  const remove = (d: Company["devices"][number]) => {
+    const shared = c.nicks.filter((n) => n.device_id === d.id);
+    const lost = shared.length
+      ? `
+
+Nick thuộc công ty trên máy này sẽ biến khỏi mục Công ty cùng quyền đã giao: ${shared.map((n) => n.name).join(", ")}.`
+      : "";
+    if (!confirm(`Gỡ máy ${d.name || "không tên"} (v${d.app_version}, của ${who(byId.get(d.user_id))}) khỏi công ty?${lost}
+
+Dữ liệu trên chính máy đó không bị xoá. Nếu máy đó bật app lại, nó sẽ tự hiện lại.`)) return;
+    void act(() => api(`/api/company/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" }), "Đã gỡ máy.");
+  };
   const on = c.devices.filter((d) => online(d.last_seen)).length;
   const nicksOn = c.devices.reduce((n, d) => n + (online(d.last_seen) ? d.nicks.filter((x) => x.state === "connected").length : 0), 0);
   const noDevice = c.members.filter((m) => !c.devices.some((d) => d.user_id === m.user_id));
@@ -524,6 +539,7 @@ function DeviceTab({ c, byId }: { c: Company; byId: Map<string, Member> }) {
                   <th>Nick Zalo</th>
                   <th>Phiên bản</th>
                   <th>Lần cuối thấy</th>
+                  <th aria-label="Gỡ" />
                 </tr>
               </thead>
               <tbody>
@@ -535,7 +551,16 @@ function DeviceTab({ c, byId }: { c: Company; byId: Map<string, Member> }) {
                     <td>{who(byId.get(d.user_id))}</td>
                     <td className="small">{d.nicks.length ? d.nicks.map((n) => n.name).join(", ") : <span className="muted">chưa có</span>}</td>
                     <td className="small">{d.app_version ? `v${d.app_version}` : ""}</td>
-                    <td className="muted small">{online(d.last_seen) ? "đang bật" : timeAndDay(Date.parse(d.last_seen))}</td>
+                    <td className="muted small">
+                      {d.id === c.thisDevice ? "máy này" : online(d.last_seen) ? "đang bật" : timeAndDay(Date.parse(d.last_seen))}
+                    </td>
+                    <td>
+                      {canRemove(d) && (
+                        <button type="button" className="link small danger" disabled={busy} onClick={() => remove(d)}>
+                          Gỡ máy
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
