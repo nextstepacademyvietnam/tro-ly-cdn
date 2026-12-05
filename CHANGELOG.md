@@ -9,6 +9,8 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+## [0.7.1] - 2026-12-05
+
 ### Mới
 - **Gỡ máy** ở mục Công ty → Máy: xoá khỏi danh sách những máy cũ, máy đã cài lại hay đã thanh lý (VD cùng một laptop hiện hai lần vì từng nối công ty hai lần). Chỉ gỡ được máy đã tắt, không gỡ máy đang mở app; chủ máy, chủ công ty và quản lý mới gỡ được. Máy còn nick thuộc công ty thì app báo trước nick nào sẽ biến khỏi mục Công ty cùng quyền đã giao. Dữ liệu trên chính máy đó không bị đụng tới.
 
