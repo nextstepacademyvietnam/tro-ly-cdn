@@ -802,3 +802,37 @@ button.today-stat:hover:not(:disabled) { background: var(--surface); box-shadow:
 .lead-sync-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .lead-sync-labels { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .lead-sync-labels li { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Mục Công ty (thay trang quản lý trên web) ---------- */
+.company { max-width: 1040px; margin: 0 auto; }
+.company-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.company-head h2 { margin: 0 0 2px; }
+.company-head p { margin: 0; }
+.company-head .small-btn, .company .row button svg { display: inline-flex; align-items: center; gap: 6px; }
+.company-head .small-btn svg, .company .row button svg { width: 15px; height: 15px; }
+.company-nick-head p { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.company-nick > p.small { margin: 0; }
+.company-table td .badge { margin-left: 6px; }
+.company-table select { height: 32px; min-width: 136px; }
+.company-table td:first-child { min-width: 160px; }
+.company-table th, .company-table td.nowrap { white-space: nowrap; }
+.company-perms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.company-perm { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 13px; cursor: pointer; }
+.company-perm.on { background: var(--primary-light); border-color: transparent; color: var(--primary-ink); }
+.company-perm input { margin: 0; accent-color: var(--primary); }
+.company-perm:has(input:disabled) { cursor: default; opacity: 0.7; }
+.company-give { flex-wrap: nowrap; }
+.company-give select { height: 36px; width: auto; flex: 0 1 240px; min-width: 0; }
+.company-give select + select { flex-basis: 160px; }
+.company .row > select { width: auto; }
+.company-actions { gap: 12px; flex-wrap: nowrap; justify-content: flex-end; }
+.company-code textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; padding: 8px 10px; border-radius: 10px; resize: none; }
+.company-invites { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.company-invites li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.company-invites code { font-size: 13px; }
+.company-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.company-stats .card { display: grid; gap: 4px; padding: 16px 20px; }
+.company-stats strong { font-size: 24px; font-weight: 600; }
+.org-reconnect p { margin: 4px 0 0; }
+.org-reconnect input { height: 36px; max-width: 160px; }
+@media (max-width: 640px) { .company-stats { grid-template-columns: 1fr; } }

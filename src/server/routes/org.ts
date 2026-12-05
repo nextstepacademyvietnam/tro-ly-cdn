@@ -29,6 +29,23 @@ export function registerOrgRoutes(
     }
   });
 
+  // Nối lại khi phiên của máy hỏng: mã mới gửi về email đã nối, giữ nguyên máy (không ngắt kết nối, không cần mã mời).
+  app.post("/api/org/reconnect/start", async () => {
+    try {
+      await org.beginReconnect();
+    } catch (err) {
+      throw fail(err);
+    }
+    return org.status();
+  });
+  app.post<{ Body: { token?: string } }>("/api/org/reconnect/verify", async (req) => {
+    try {
+      return await org.verifyReconnect(String(req.body?.token ?? ""));
+    } catch (err) {
+      throw fail(err);
+    }
+  });
+
   app.post("/api/org/cancel", async () => {
     org.cancel();
     return org.status();

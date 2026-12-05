@@ -25,6 +25,7 @@ import {
   Lightbulb,
   UsersRound,
   ListChecks,
+  Building2,
 } from "lucide-react";
 import { type Account, LEVEL_LABEL, type Notice, api, can, prefs, setCurrentAccount, setCurrentPerms } from "./api";
 import { AuthScreen } from "./pages/AuthScreen";
@@ -43,6 +44,7 @@ import { ConnectionsPage } from "./pages/mkt/ConnectionsPage";
 import { InsightPage } from "./pages/InsightPage";
 import { type AgentTab, AgentPage } from "./pages/AgentPage";
 import { type SendFilter, SendPage } from "./pages/TasksPage";
+import { COMPANY_TABS, type CompanyTab, CompanyPage } from "./pages/CompanyPage";
 import "./mkt.css";
 import "./care.css";
 
@@ -52,8 +54,10 @@ type Status = {
   user: { username: string; kind?: "local" | "org"; name?: string; email?: string; orgName?: string; owner?: boolean; role?: string } | null;
   version?: string;
   features?: { mkt?: boolean };
+  /** Máy đã nối công ty (null = bản cá nhân). */
+  orgLogin?: { orgName: string } | null;
 };
-export type Page = "homnay" | "troly" | "guitin" | "nhiemvu" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
+export type Page = "homnay" | "troly" | "guitin" | "nhiemvu" | "hop" | "schedules" | "groups" | "insight" | "profiles" | "settings" | "congty" | "mkt" | "mkt-kenh" | "mkt-ketnoi";
 const MKT_PAGES: Page[] = ["mkt", "mkt-kenh", "mkt-ketnoi"];
 type Theme = "system" | "light" | "dark";
 
@@ -68,6 +72,7 @@ const TITLES: Record<Page, string> = {
   insight: "Insight khách hàng",
   profiles: "Tính cách",
   settings: "Cài đặt",
+  congty: "Công ty",
   mkt: "Tổng quan MKT",
   "mkt-kenh": "Kênh",
   "mkt-ketnoi": "Kết nối",
@@ -194,6 +199,14 @@ export function App() {
   };
   const [openTask, setOpenTask] = useState<number | null>(null);
   const [sendFilter, setSendFilter] = useState<SendFilter | undefined>(undefined);
+  const [companyTab, setCompanyTab] = useState<CompanyTab>(() => {
+    const v = prefs.get("companyTab");
+    return COMPANY_TABS.some(([k]) => k === v) ? (v as CompanyTab) : "nick";
+  });
+  const chooseCompanyTab = (t: CompanyTab) => {
+    prefs.set("companyTab", t);
+    setCompanyTab(t);
+  };
   const [agentTab, setAgentTab] = useState<AgentTab>(() => (prefs.get("agentTab") === "tinhcach" ? "tinhcach" : "chat"));
   const chooseAgentTab = (t: AgentTab) => {
     prefs.set("agentTab", t);
@@ -236,9 +249,11 @@ export function App() {
   // Trợ lý nhân sự: chủ máy, chủ công ty, quản lý.
   const manager = isOwner || status?.user?.role === "owner" || status?.user?.role === "manager";
   const allowed = (p: Page) =>
+    p === "congty" ? manager && Boolean(status?.orgLogin) :
     p === "troly" || p === "nhiemvu" ? manager : p === "guitin" ? manager || can("lich_gui") : isOwner || !pagePerm[p] || can(pagePerm[p]!);
   if (!isOwner && (!allowed(page) || page === "settings")) setTimeout(() => go("homnay"));
   const isMkt = MKT_PAGES.includes(page);
+  const isCompany = page === "congty";
   const nav = (p: Page, Icon: typeof Inbox, count?: number | string) => (
     <button type="button" className="nav-item" aria-current={page === p ? "page" : undefined} onClick={() => go(p)}>
       <Icon aria-hidden />
@@ -336,6 +351,12 @@ export function App() {
               {nav("mkt-ketnoi", Plug, mktErrors ? `${mktErrors} lỗi` : undefined)}
             </>
           )}
+          {allowed("congty") && (
+            <>
+              <div className="nav-section">Công ty</div>
+              {nav("congty", Building2)}
+            </>
+          )}
           {isOwner && <div className="nav-bottom">{nav("settings", Settings, current && current.state !== "connected" ? "Chưa nối" : undefined)}</div>}
         </nav>
         <div className="sidebar-foot">
@@ -384,7 +405,7 @@ export function App() {
           </button>
           <h1>{TITLES[page]}</h1>
           <div className="header-actions">
-            {!isMkt && current && <PauseButton account={current} onChanged={loadAccounts} />}
+            {!isMkt && !isCompany && current && <PauseButton account={current} onChanged={loadAccounts} />}
             {(page === "mkt" || page === "mkt-kenh") && <MktRefreshButton />}
             <Bell account={current} onRead={loadAccounts} />
           </div>
@@ -394,7 +415,7 @@ export function App() {
         {updateOpen && update.status && (
           <UpdateDialog status={update.status} restarting={update.restarting} onClose={() => setUpdateOpen(false)} onStatus={update.setStatus} />
         )}
-        {!isOwner && accounts.length === 0 && (
+        {!isOwner && accounts.length === 0 && !isCompany && (
           <main className="main-body">
             <div className="page">
               <div className="card stack">
@@ -402,13 +423,20 @@ export function App() {
                 <p className="muted">
                   {locked
                     ? "Chủ công ty hoặc quản lý đã tạm khoá tài khoản của bạn. Nick được giao vẫn giữ nguyên; khi được mở khoá, tải lại trang này (trong khoảng một phút)."
-                    : "Nhờ chủ công ty hoặc quản lý mở trang quản lý, mục Nick Zalo, giao cho bạn nick cần dùng. Giao xong, tải lại trang này (trong khoảng một phút)."}
+                    : "Nhờ chủ công ty hoặc quản lý vào mục Công ty → Nick Zalo trong app, giao cho bạn nick cần dùng. Giao xong, tải lại trang này (trong khoảng một phút)."}
                 </p>
               </div>
             </div>
           </main>
         )}
-        {(accountId || isMkt) && (
+        {isCompany && (
+          <main className="main-body">
+            <div className="page">
+              <CompanyPage tab={companyTab} onTab={chooseCompanyTab} onGoOrg={() => goSettings("org")} />
+            </div>
+          </main>
+        )}
+        {(accountId || isMkt) && !isCompany && (
           <main key={`${page}-${isMkt ? "mkt" : accountId}-${page === "hop" ? openThread : ""}`} className="main-body">
             {page === "homnay" && (
               <div className="page">

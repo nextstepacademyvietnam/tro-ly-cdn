@@ -55,6 +55,10 @@ export interface OrgStatus {
   /** Đang chờ nhập mã xác nhận gửi tới email này. */
   pendingEmail: string;
   pendingOrg: string;
+  /** Phiên đăng nhập của máy hỏng: cần bấm Nối lại (nhận mã mới qua email, giữ nguyên máy và quyền). */
+  sessionLost: boolean;
+  /** Đã gửi mã nối lại, đang chờ nhập. */
+  reconnectPending: boolean;
 }
 
 export interface OrgDeps {
@@ -113,6 +117,8 @@ export class OrgConnection {
       error: this.error,
       pendingEmail: this.pending?.email ?? "",
       pendingOrg: this.pending?.code.orgName ?? "",
+      sessionLost: Boolean(s) && /hết hạn, hãy nối lại/.test(this.error),
+      reconnectPending: Boolean(this.reconnecting),
     };
   }
 
@@ -160,6 +166,40 @@ export class OrgConnection {
 
   cancel() {
     this.pending = null;
+    this.reconnecting = null;
+  }
+
+  private reconnecting: { client: SupabaseClient; at: number } | null = null;
+
+  /**
+   * Nối lại khi phiên của máy hỏng (VD "Already Used"): gửi mã 6 số tới đúng email đã nối, không cần mã mời mới,
+   * không ngắt kết nối. Máy giữ nguyên mã máy nên nick, quyền đã giao trên trang công ty vẫn còn.
+   */
+  async beginReconnect(): Promise<{ email: string }> {
+    const s = this.saved();
+    if (!s) throw new Error("Máy này chưa nối doanh nghiệp");
+    const client = this.make(s.url, s.anonKey);
+    const { error } = await client.auth.signInWithOtp({ email: s.email, options: { shouldCreateUser: false } });
+    if (error) throw new Error(`Không gửi được mã: ${error.message}`);
+    this.reconnecting = { client, at: this.now() };
+    return { email: s.email };
+  }
+
+  async verifyReconnect(token: string): Promise<OrgStatus> {
+    const s = this.saved();
+    const r = this.reconnecting;
+    if (!s) throw new Error("Máy này chưa nối doanh nghiệp");
+    if (!r || this.now() - r.at > 15 * 60_000) throw new Error("Hãy bấm Nối lại để nhận mã trước");
+    const { data, error } = await r.client.auth.verifyOtp({ email: s.email, token: token.trim(), type: "email" });
+    if (error || !data.session || !data.user) throw new Error("Mã không đúng hoặc đã hết hạn");
+    if (data.user.id !== s.userId) throw new Error("Email này không phải tài khoản đã nối máy");
+    this.d.settings.setSecret(KEY, { ...s, refreshToken: data.session.refresh_token });
+    this.live = r.client;
+    this.reconnecting = null;
+    this.error = "";
+    await this.heartbeat();
+    this.start5min();
+    return this.status();
   }
 
   /** Thông tin công ty máy này đã nối (không có refresh token). null = chưa nối. */
@@ -186,6 +226,10 @@ export class OrgConnection {
     const cur = (await c.auth.getSession()).data.session;
     if (!cur || (cur.expires_at ?? 0) * 1000 - this.now() < 120_000) {
       const { data, error } = await c.auth.refreshSession({ refresh_token: s.refreshToken });
+      // Mất mạng / Supabase không trả lời: phiên vẫn còn, lần sau thử lại. Không báo "nối lại" nhầm.
+      if (error && (error.name === "AuthRetryableFetchError" || /fetch failed|network|ENOTFOUND|ECONNREFUSED|timed? ?out/i.test(error.message))) {
+        throw new Error(`Chưa kết nối được tới công ty (mất mạng?), app sẽ tự thử lại (${error.message})`);
+      }
       if (error || !data.session) throw new Error(`Phiên đăng nhập doanh nghiệp hết hạn, hãy nối lại${error ? ` (${error.message})` : ""}`);
       if (data.session.refresh_token !== s.refreshToken) this.d.settings.setSecret(KEY, { ...s, refreshToken: data.session.refresh_token });
     }
@@ -269,6 +313,7 @@ export class OrgConnection {
     }
     this.d.settings.set(KEY, null);
     this.live = null;
+    this.reconnecting = null;
     this.error = "";
     this.lastSync = 0;
     this.stop();

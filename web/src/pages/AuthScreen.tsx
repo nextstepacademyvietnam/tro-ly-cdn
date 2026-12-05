@@ -49,7 +49,7 @@ function ResetHelp({ status }: { status: Status }) {
 }
 
 /** Nhân viên đăng nhập bằng email công ty (máy đã nối công ty): nhập email → nhận mã 6 số → vào, chỉ thấy nick được giao. */
-function OrgLoginForm({ orgName, onDone, onBack }: { orgName: string; onDone: () => void; onBack: () => void }) {
+function OrgLoginForm({ orgName, onDone, onBack, onJoin }: { orgName: string; onDone: () => void; onBack: () => void; onJoin: () => void }) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -98,6 +98,9 @@ function OrgLoginForm({ orgName, onDone, onBack }: { orgName: string; onDone: ()
           Đổi email / gửi lại mã
         </button>
       )}
+      <button type="button" className="link auth-forgot" onClick={onJoin}>
+        Lần đầu vào? Nhập mã kết nối quản lý gửi
+      </button>
       <button type="button" className="link auth-forgot" onClick={onBack}>
         Đăng nhập bằng mật khẩu máy
       </button>
@@ -105,8 +108,78 @@ function OrgLoginForm({ orgName, onDone, onBack }: { orgName: string; onDone: ()
   );
 }
 
+/**
+ * Người mới vào công ty ngay trên máy dùng chung, không cần cài app riêng: dán mã kết nối quản lý gửi + email → mã
+ * 6 số + tên → vào luôn (thấy nick quản lý giao cho mình).
+ */
+function OrgJoinForm({ orgName, onDone, onBack }: { orgName: string; onDone: () => void; onBack: () => void }) {
+  const [connect, setConnect] = useState("");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      if (!sent) {
+        await api("/api/auth/org/join/start", { body: { code: connect, email } });
+        setSent(true);
+      } else {
+        await api("/api/auth/org/join/verify", { body: { email, token: code, displayName: name } });
+        onDone();
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="card auth" onSubmit={submit}>
+      <h1>Vào công ty {orgName}</h1>
+      <p className="muted">Dán mã kết nối quản lý gửi cho bạn (bắt đầu bằng CDN1.) và email của bạn. Không cần cài app riêng.</p>
+      <label>
+        Mã kết nối
+        <textarea value={connect} onChange={(e) => setConnect(e.target.value)} rows={3} required disabled={sent} spellCheck={false} />
+      </label>
+      <label>
+        Email của bạn
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required disabled={sent} />
+      </label>
+      {sent && (
+        <>
+          <label>
+            Mã 6 số gửi tới email
+            <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" required autoFocus />
+          </label>
+          <label>
+            Tên của bạn
+            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required placeholder="Quản lý sẽ thấy tên này" />
+          </label>
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+      <button className="primary" disabled={busy}>
+        {busy ? "Đang xử lý…" : sent ? "Vào công ty" : "Gửi mã"}
+      </button>
+      {sent && (
+        <button type="button" className="link auth-forgot" onClick={() => (setSent(false), setCode(""))}>
+          Sửa mã kết nối / email
+        </button>
+      )}
+      <button type="button" className="link auth-forgot" onClick={onBack}>
+        Đã có tài khoản? Đăng nhập bằng email
+      </button>
+    </form>
+  );
+}
+
 export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: () => void }) {
-  const [viaOrg, setViaOrg] = useState(false);
+  const [viaOrg, setViaOrg] = useState<false | "login" | "join">(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -136,7 +209,11 @@ export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: ()
   if (viaOrg && status.orgLogin) {
     return (
       <div className="center">
-        <OrgLoginForm orgName={status.orgLogin.orgName} onDone={onDone} onBack={() => setViaOrg(false)} />
+        {viaOrg === "join" ? (
+          <OrgJoinForm orgName={status.orgLogin.orgName} onDone={onDone} onBack={() => setViaOrg("login")} />
+        ) : (
+          <OrgLoginForm orgName={status.orgLogin.orgName} onDone={onDone} onBack={() => setViaOrg(false)} onJoin={() => setViaOrg("join")} />
+        )}
       </div>
     );
   }
@@ -181,7 +258,7 @@ export function AuthScreen({ firstRun, onDone }: { firstRun: boolean; onDone: ()
         )}
         {!firstRun && forgot && <ResetHelp status={status} />}
         {!firstRun && status.orgLogin && (
-          <button type="button" className="auth-org" onClick={() => setViaOrg(true)}>
+          <button type="button" className="auth-org" onClick={() => setViaOrg("login")}>
             Nhân viên {status.orgLogin.orgName}? Đăng nhập bằng email công ty
           </button>
         )}

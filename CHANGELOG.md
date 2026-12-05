@@ -9,6 +9,14 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- **Mục Công ty ngay trong app** (chủ công ty và quản lý, khi máy đã nối công ty): không phải mở trang quản lý trên web nữa. Thẻ **Nick Zalo**: mỗi nick thuộc công ty ghi rõ đang chạy trên máy ai, ai có toàn quyền, ai được giao mức nào (Chỉ xem, Chăm khách, Quản trị nick) và tick từng việc được làm thêm (xem số điện thoại, lưu CRM, số liệu, xuất dữ liệu, sửa tính cách, lịch gửi); giao nick cho nhân viên, đổi mức, gỡ ngay tại chỗ. Thẻ **Thành viên**: tạo mã kết nối mời người mới (chép một chạm), thu hồi mã chưa dùng, đổi vai, khoá / mở khoá, gỡ khỏi công ty, chuyển quyền chủ. Thẻ **Máy**: các máy của công ty, của ai, nick nào, phiên bản, còn bật không. Luật quyền vẫn do máy chủ công ty kiểm như trang web cũ; trang web vẫn chạy để dự phòng.
+- **Nhân viên vào công ty ngay ở màn đăng nhập máy dùng chung**: bấm "Đăng nhập bằng email công ty" → "Lần đầu vào? Nhập mã kết nối", dán mã quản lý gửi và email, nhập mã 6 số cùng tên là vào luôn, không cần cài app trên máy riêng. Mã của công ty khác, mã hết hạn hay đã thu hồi đều báo rõ.
+- **Nút Nối lại khi máy mất kết nối với công ty**: phiên đăng nhập của máy hỏng (thường do máy ngủ đúng lúc làm mới phiên) thì Cài đặt → Doanh nghiệp hiện khung báo kèm nút **Nối lại**: app gửi mã mới về đúng email đã nối, nhập mã là xong. Không phải ngắt kết nối, không cần xin mã mời mới; nick và quyền đã giao giữ nguyên.
+
+### Sửa
+- Mất mạng lúc app làm mới phiên công ty không còn bị báo nhầm là "phiên hết hạn, hãy nối lại" (và không báo chủ qua Zalo nữa): app ghi là chưa kết nối được và tự thử lại ở lần đồng bộ sau.
+
 ## [0.6.0] - 2026-12-04
 
 ### Mới

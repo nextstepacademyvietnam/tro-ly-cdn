@@ -6,6 +6,7 @@ import { openDb } from "../server/db.js";
 import { SecretBox } from "../server/secrets.js";
 import { Settings } from "../server/settings.js";
 import { decideAccess, needFor, permFor } from "./access.js";
+import { makeConnectCode } from "./connection.js";
 import { hasMaskedPhone, maskPhones } from "./mask.js";
 
 describe("ô quyền cho từng đường dẫn", () => {
@@ -109,7 +110,13 @@ function fakeSupabase(users: Record<string, string>, grants: Record<string, { lo
         const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: current && !grants[current]?.some((g) => g.locked) ? { display_name: `NV ${current}` } : null }) };
         return q;
       },
-      rpc: async () => ({ data: (grants[current] ?? []).map((g) => ({ is_device_owner: false, role: "sales", locked: false, ...g })), error: null }),
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn === "join_org") {
+          if (args.p_code === "HET") return { data: null, error: { message: "invite expired" } };
+          return { data: [{ org_id: args.p_code === "KHAC" ? "org-2" : "org-1", org_name: "NSG", role: "sales" }], error: null };
+        }
+        return { data: (grants[current] ?? []).map((g) => ({ is_device_owner: false, role: "sales", locked: false, ...g })), error: null };
+      },
     };
     return c as unknown as SupabaseClient;
   };
@@ -119,7 +126,7 @@ describe("nhân viên đăng nhập bằng email công ty", () => {
   async function setup() {
     const db = openDb(":memory:");
     const box = new SecretBox(crypto.randomBytes(32));
-    const users = { "chu@nsg.vn": "u-chu", "xem@nsg.vn": "u-xem", "cham@nsg.vn": "u-cham", "che@nsg.vn": "u-che", "khoa@nsg.vn": "u-khoa" };
+    const users = { "moi@nsg.vn": "u-moi", "chu@nsg.vn": "u-chu", "xem@nsg.vn": "u-xem", "cham@nsg.vn": "u-cham", "che@nsg.vn": "u-che", "khoa@nsg.vn": "u-khoa" };
     const grants: Parameters<typeof fakeSupabase>[1] = {
       "u-xem": [{ local_id: 1, level: "xem" }],
       "u-cham": [{ local_id: 1, level: "cham", perms: ["so_dien_thoai", "so_lieu", "luu_crm"] }],
@@ -172,6 +179,30 @@ describe("nhân viên đăng nhập bằng email công ty", () => {
     expect(r.statusCode).toBe(400);
     expect(r.json().error).toMatch(/khoá/);
     expect((await app.inject({ url: "/api/zalo/conversations", headers: { cookie: c, "x-cdn-account": "1" } })).statusCode).toBe(200);
+  });
+
+  it("người mới nhập mã kết nối ngay ở màn đăng nhập máy dùng chung: vào công ty và đăng nhập luôn", async () => {
+    const { app } = await setup();
+    const code = (invite: string, url = "https://x.supabase.co") => makeConnectCode({ url, anonKey: "k", invite, orgName: "NSG" });
+    const start = (c: string) => app.inject({ method: "POST", url: "/api/auth/org/join/start", payload: { code: c, email: "moi@nsg.vn" } });
+    const verify = (name = "Bé Mới") => app.inject({ method: "POST", url: "/api/auth/org/join/verify", payload: { email: "moi@nsg.vn", token: "123456", displayName: name } });
+    // Mã của công ty khác (Supabase khác) bị từ chối ngay.
+    const other = await start(code("MOI", "https://khac.supabase.co"));
+    expect(other.statusCode).toBe(400);
+    expect(other.json().error).toMatch(/công ty khác/);
+    expect((await verify()).json().error).toMatch(/mã kết nối/);
+    expect((await start(code("HET"))).json()).toEqual({ ok: true, orgName: "NSG" });
+    expect((await verify()).json().error).toMatch(/hết hạn/);
+    await start(code("KHAC"));
+    expect((await verify()).json().error).toMatch(/công ty khác/);
+    await start(code("MOI"));
+    expect((await verify("  ")).json().error).toMatch(/tên/);
+    const ok = await verify();
+    expect(ok.statusCode).toBe(200);
+    const cookie = String(ok.headers["set-cookie"]).split(";")[0]!;
+    expect((await app.inject({ url: "/api/status", headers: { cookie } })).json().user).toMatchObject({ kind: "org", email: "moi@nsg.vn", name: "Bé Mới", owner: false });
+    // Nhân viên kinh doanh không vào được mục Công ty.
+    expect((await app.inject({ url: "/api/company", headers: { cookie } })).statusCode).toBe(403);
   });
 
   it("màn đăng nhập biết máy đã nối công ty; người không thuộc công ty không vào được", async () => {

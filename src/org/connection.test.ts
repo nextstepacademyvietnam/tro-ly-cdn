@@ -13,6 +13,8 @@ function fakeSupabase() {
   const devices = new Map<string, Record<string, unknown>>();
   let session: { refresh_token: string; expires_at: number } | null = null;
   let member: { role: string; display_name: string } | null = { role: "sales", display_name: "Hưng" };
+  let broken = false;
+  let offline = false;
   const client = {
     auth: {
       signInWithOtp: async ({ email }: { email: string }) => (calls.push(`otp:${email}`), { error: null }),
@@ -25,6 +27,8 @@ function fakeSupabase() {
       getSession: async () => ({ data: { session } }),
       refreshSession: async ({ refresh_token }: { refresh_token: string }) => {
         calls.push(`refresh:${refresh_token}`);
+        if (offline) return { data: { session: null }, error: { name: "AuthRetryableFetchError", message: "fetch failed" } };
+        if (broken) return { data: { session: null }, error: { message: "Invalid Refresh Token: Already Used" } };
         session = { refresh_token: "r2", expires_at: Math.floor(Date.now() / 1000) + 3600 };
         return { data: { session }, error: null };
       },
@@ -40,7 +44,7 @@ function fakeSupabase() {
       delete: () => ({ eq: async (_k: string, v: string) => (devices.delete(v), calls.push(`delete:${table}`), { error: null }) }),
     }),
   };
-  return { client, calls, devices, dropSession: () => (session = null), kick: () => (member = null) };
+  return { client, calls, devices, dropSession: () => (session = null), kick: () => (member = null), breakRefresh: (on: boolean) => (broken = on), goOffline: (on: boolean) => (offline = on) };
 }
 
 function setup() {
@@ -92,5 +96,40 @@ describe("kết nối doanh nghiệp", () => {
     expect(t.org.status().connected).toBe(false);
     expect(t.sb.devices.size).toBe(0);
     expect(t.sb.calls).toContain("signout");
+  });
+
+  it("phiên hỏng (Already Used): bấm Nối lại → mã gửi về email đã nối → giữ nguyên máy, hết báo lỗi", async () => {
+    const t = setup();
+    const lost: string[] = [];
+    const org = new OrgConnection({
+      settings: t.settings, version: "0.3.0", nicks: () => [], client: () => t.sb.client as never, onSessionLost: (n) => lost.push(n),
+    });
+    await expect(org.beginReconnect()).rejects.toThrow(/chưa nối/);
+    await org.begin(CODE, "hung@nsg.vn");
+    await org.verify("123456", "Hưng");
+    const deviceId = (t.settings.getSecret("org.connection") as { deviceId: string }).deviceId;
+    t.sb.dropSession();
+    // Mất mạng không phải phiên hỏng: không hiện Nối lại, không báo chủ.
+    t.sb.goOffline(true);
+    await org.heartbeat();
+    expect(org.status()).toMatchObject({ sessionLost: false, error: expect.stringMatching(/mất mạng/) });
+    expect(lost).toEqual([]);
+    t.sb.goOffline(false);
+    t.sb.breakRefresh(true);
+    await org.heartbeat();
+    expect(org.status()).toMatchObject({ connected: true, sessionLost: true, reconnectPending: false });
+    expect(lost).toEqual(["Next Step Group"]);
+    t.sb.breakRefresh(false);
+    t.sb.calls.length = 0;
+    await expect(org.verifyReconnect("123456")).rejects.toThrow(/Nối lại/);
+    expect(await org.beginReconnect()).toEqual({ email: "hung@nsg.vn" });
+    expect(t.sb.calls).toContain("otp:hung@nsg.vn");
+    expect(org.status().reconnectPending).toBe(true);
+    await expect(org.verifyReconnect("000000")).rejects.toThrow(/không đúng/);
+    const s = await org.verifyReconnect("123456");
+    expect(s).toMatchObject({ connected: true, sessionLost: false, reconnectPending: false, error: "" });
+    expect(t.sb.calls).not.toContain("rpc:join_org:MOI123");
+    expect((t.settings.getSecret("org.connection") as { deviceId: string }).deviceId).toBe(deviceId);
+    org.stop();
   });
 });

@@ -13,6 +13,8 @@ interface OrgStatus {
   error: string;
   pendingEmail: string;
   pendingOrg: string;
+  sessionLost: boolean;
+  reconnectPending: boolean;
 }
 
 const ROLE: Record<string, string> = { owner: "Chủ công ty", manager: "Quản lý", sales: "Nhân viên kinh doanh" };
@@ -48,7 +50,7 @@ function SharedNicks() {
       <strong className="small">Nick Zalo thuộc công ty</strong>
       <p className="muted small">
         Bật cho nick dùng việc công ty: chủ công ty, quản lý đọc được hội thoại và giao nick cho nhân viên (Chỉ xem, Chăm khách, Quản trị nick) trên
-        trang quản lý. Nick riêng thì để tắt: chỉ bạn dùng. Tin nhắn vẫn nằm trên máy này, người được giao mở qua trang app của máy.
+        mục Công ty. Nick riêng thì để tắt: chỉ bạn dùng. Tin nhắn vẫn nằm trên máy này, người được giao mở qua trang app của máy.
       </p>
       <ul className="org-nick-list">
         {accounts.map((a) => (
@@ -62,6 +64,42 @@ function SharedNicks() {
         ))}
       </ul>
       {error && <div className="notice bad small">{error}</div>}
+    </div>
+  );
+}
+
+/**
+ * Phiên của máy hỏng (VD máy ngủ đúng lúc làm mới phiên): nối lại bằng mã gửi về email đã nối. Không ngắt kết nối,
+ * không cần mã mời: nick và quyền đã giao giữ nguyên.
+ */
+function Reconnect({ s, busy, run }: { s: OrgStatus; busy: boolean; run: (fn: () => Promise<OrgStatus>) => (e?: FormEvent) => Promise<void> }) {
+  const [token, setToken] = useState("");
+  return (
+    <div className="notice warn stack org-reconnect">
+      <div>
+        <strong>Máy này đang mất kết nối với công ty</strong>
+        <p className="small">
+          Nick không đồng bộ lên mục Công ty, nhân viên đăng nhập bằng email chưa vào được. Bấm Nối lại để nhận mã mới qua <b>{s.email}</b>. Không cần ngắt
+          kết nối, nick và quyền đã giao giữ nguyên.
+        </p>
+      </div>
+      {s.reconnectPending ? (
+        <form className="row" onSubmit={run(() => api<OrgStatus>("/api/org/reconnect/verify", { body: { token } }))}>
+          <input value={token} onChange={(e) => setToken(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="6 số trong email" aria-label="Mã gửi về email" autoFocus />
+          <button type="submit" className="primary" disabled={busy || !token.trim()}>
+            {busy ? "Đang nối…" : "Xác nhận"}
+          </button>
+          <button type="button" className="link small" disabled={busy} onClick={run(() => api<OrgStatus>("/api/org/reconnect/start", { method: "POST" }))}>
+            Gửi lại mã
+          </button>
+        </form>
+      ) : (
+        <div className="row">
+          <button type="button" className="primary" disabled={busy} onClick={run(() => api<OrgStatus>("/api/org/reconnect/start", { method: "POST" }))}>
+            {busy ? "Đang gửi…" : "Nối lại"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -124,7 +162,11 @@ export function OrgPage() {
               <dt>Đồng bộ</dt>
               <dd>{s.lastSync ? `lần cuối ${timeAndDay(s.lastSync)}` : "chưa đồng bộ lần nào"}</dd>
             </dl>
-            {s.error && <div className="notice bad small">{s.error}</div>}
+            {s.sessionLost ? (
+              <Reconnect s={s} busy={busy} run={run} />
+            ) : (
+              s.error && <div className="notice bad small">{s.error}</div>
+            )}
             <SharedNicks />
             <div className="row">
               <button type="button" disabled={busy} onClick={run(() => api<OrgStatus>("/api/org/sync", { method: "POST" }))}>

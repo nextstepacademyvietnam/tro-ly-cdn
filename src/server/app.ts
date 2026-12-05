@@ -38,6 +38,7 @@ import { Tunnel } from "../org/tunnel.js";
 import { type Access, FULL_ACCESS, NO_ACCESS, decideAccess, hasPerm, needFor, permFor } from "../org/access.js";
 import { hasMaskedPhone, maskPhones } from "../org/mask.js";
 import { registerOrgRoutes } from "./routes/org.js";
+import { registerCompanyRoutes } from "./routes/company.js";
 import { CrmService, hashPhone, phonesIn } from "../crm/service.js";
 import { ZaloMatcher } from "../crm/zaloMatch.js";
 import { registerCrmRoutes } from "./routes/crm.js";
@@ -236,6 +237,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
     try {
       const r = await orgLogin!.verify(String(req.body?.email ?? ""), String(req.body?.token ?? ""));
+      if (remoteIp(req)) tunnel?.recordLogin(r.identity.email, remoteIp(req), true);
+      limiter.reset(who(req));
+      setSession(reply, r.token);
+      return { ok: true, name: r.identity.name };
+    } catch (err) {
+      limiter.fail(who(req));
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+
+  // Người mới vào công ty ngay trên máy này (máy dùng chung): mã kết nối quản lý gửi + email → mã 6 số → vào luôn.
+  app.post<{ Body: { code?: string; email?: string } }>("/api/auth/org/join/start", async (req, reply) => {
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      return { ok: true, ...(await orgLogin!.beginJoin(String(req.body?.code ?? ""), String(req.body?.email ?? ""))) };
+    } catch (err) {
+      limiter.fail(who(req));
+      return reply.code(400).send({ error: (err as Error).message });
+    }
+  });
+  app.post<{ Body: { email?: string; token?: string; displayName?: string } }>("/api/auth/org/join/verify", async (req, reply) => {
+    if (limiter.blocked(who(req))) return reply.code(429).send({ error: "Thử quá nhiều lần, thử lại sau 15 phút" });
+    try {
+      const r = await orgLogin!.verifyJoin(String(req.body?.email ?? ""), String(req.body?.token ?? ""), String(req.body?.displayName ?? ""));
       if (remoteIp(req)) tunnel?.recordLogin(r.identity.email, remoteIp(req), true);
       limiter.reset(who(req));
       setSession(reply, r.token);
@@ -752,7 +777,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     onSessionLost: (orgName, key) => {
       if (settings.get<string>("org.sessionLostAlerted") === key) return;
       settings.set("org.sessionLostAlerted", key);
-      const text = `Máy này mất kết nối với công ty "${orgName}" (phiên đăng nhập hết hạn, thường do máy tắt / ngủ đúng lúc đang làm mới phiên). Nick không đồng bộ lên trang quản lý, nhân viên đăng nhập bằng email chưa vào được. Vào Cài đặt → Doanh nghiệp → Ngắt kết nối rồi nối lại bằng mã kết nối và mã gửi về email.`;
+      const text = `Máy này mất kết nối với công ty "${orgName}" (phiên đăng nhập hết hạn, thường do máy tắt / ngủ đúng lúc đang làm mới phiên). Nick không đồng bộ lên trang quản lý, nhân viên đăng nhập bằng email chưa vào được. Vào Cài đặt → Doanh nghiệp, bấm Nối lại rồi nhập mã gửi về email (không cần ngắt kết nối, nick và quyền giữ nguyên).`;
       for (const a of accounts.list()) assistant.notify(a.id, "error", text);
       const first = accounts.list()[0];
       if (first) ownerAlerts.alert(first.id, text);
@@ -770,6 +795,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     shared: () => [...sharedIds()],
   });
   orgLogin = new OrgLogin({ db: deps.db, box: deps.box, org: () => org.info(), client: deps.orgClient, log: (msg, extra) => app.log.warn(extra ?? {}, msg) });
+  registerCompanyRoutes(app, { org, orgLogin: () => orgLogin, cookie: (req) => req.cookies[COOKIE] });
   registerFeedbackRoutes(app, {
     url: deps.feedbackUrl ?? null,
     version: deps.version ?? "",
