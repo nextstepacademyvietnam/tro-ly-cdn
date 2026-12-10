@@ -2,6 +2,7 @@ import { type DragEvent, useCallback, useEffect, useRef, useState } from "react"
 import { FileText, LoaderCircle, MessageCircleQuestion, Plus, Trash2, Upload, UserRound, X } from "lucide-react";
 import { type Profile, api, readAsBase64 } from "../api";
 import { TestChat } from "./ProfilesPage";
+import { ask } from "../dialog";
 
 /** Mức tài liệu khuyên dùng mỗi tính cách (bot đọc trọn tài liệu mỗi lần trả lời). Khớp DOCS_ADVISED_CHARS ở máy chủ. */
 const DOCS_ADVISED = 30_000;
@@ -154,7 +155,7 @@ export function BotPanel({
                   type="button"
                   className="icon-only"
                   aria-label={`Xoá ${f.name}`}
-                  onClick={() => confirm(`Xoá tài liệu "${f.name}"? Bot sẽ không dùng nó nữa.`) && void run(() => api(`/api/profile-files/${f.id}`, { method: "DELETE" }))}
+                  onClick={async () => (await ask({ title: `Xoá tài liệu “${f.name}”?`, message: "Trợ lý sẽ không dùng tài liệu này để trả lời nữa.", confirm: "Xoá tài liệu", danger: true })) && void run(() => api(`/api/profile-files/${f.id}`, { method: "DELETE" }))}
                 >
                   <Trash2 aria-hidden />
                 </button>

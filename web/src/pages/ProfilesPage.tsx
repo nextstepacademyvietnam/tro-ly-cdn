@@ -1,3 +1,4 @@
+import { Tag, Eye, Sparkles, FileText } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { type Account, type CareSettings, type Profile, api, ApiError, readAsBase64 } from "../api";
 import {
@@ -11,6 +12,7 @@ import {
   fmtDay,
   identityLength,
 } from "../layers";
+import { ask } from "../dialog";
 
 const ACCEPT = ".txt,.md,.docx,.pdf";
 type Settings = Pick<Profile, "name" | "tag" | "sendMode" | "applies" | "priority">;
@@ -90,7 +92,7 @@ export function ProfilesPage({
               <button className={selected === p.id ? "profile-item active" : "profile-item"} onClick={() => setSelected(p.id)}>
                 <strong>{p.name}</strong>
                 <span className="small muted">
-                  {p.tag ? `🏷 ${p.tag}` : "Chưa gắn nhãn"} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
+                  {p.tag ? <><Tag className="ic-inl" aria-hidden /> {p.tag}</> : "Chưa gắn nhãn"} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
                 </span>
               </button>
             </li>
@@ -223,7 +225,7 @@ function ProfileEditor({
   };
 
   const remove = async () => {
-    if (!profile || !confirm(`Xoá tính cách "${profile.name}" cùng tài liệu, hỏi đáp, ghi chú của nó?`)) return;
+    if (!profile || !(await ask({ title: `Xoá tính cách “${profile.name}”?`, message: "Xoá luôn tài liệu, hỏi đáp và ghi chú của nó. Không khôi phục được.", confirm: "Xoá tính cách", danger: true }))) return;
     await api(`/api/profiles/${profile.id}`, { method: "DELETE" });
     onDeleted?.();
   };
@@ -264,7 +266,7 @@ function ProfileEditor({
             <div className="row">
               {profile && (
                 <button className="small-btn" onClick={showPreview}>
-                  👁 Xem hướng dẫn AI nhận được
+                  <Eye aria-hidden /> Xem hướng dẫn AI nhận được
                 </button>
               )}
               {profile && (
@@ -391,7 +393,7 @@ function ProfileEditor({
                   className="small-btn"
                   onClick={() => onAskAgent(`Em xem tính cách "${profile.name}" (mã ${profile.id}) giúp chị: còn thiếu gì, chỗ nào chưa ổn, đề xuất sửa theo từng tầng.`)}
                 >
-                  ✨ Nhờ trợ lý sửa
+                  <Sparkles aria-hidden /> Nhờ trợ lý sửa
                 </button>
               </div>
             ) : (
@@ -400,7 +402,7 @@ function ProfileEditor({
                   Chat thử
                 </button>
                 <button className={side === "optimize" ? "active" : ""} onClick={() => setSide("optimize")}>
-                  ✨ Tối ưu với AI
+                  <Sparkles aria-hidden /> Tối ưu với AI
                 </button>
               </div>
             )}
@@ -509,7 +511,8 @@ function KnowledgeLayer({ profile, onChanged }: { profile: Profile; onChanged: (
         <ul className="files">
           {profile.files.map((f) => (
             <li key={f.id}>
-              <span className="file-name">📄 {f.name}</span>
+              <FileText className="ic-inl" aria-hidden />
+              <span className="file-name">{f.name}</span>
               <span className="muted small">
                 {f.chars.toLocaleString("vi-VN")} ký tự · cập nhật {fmtDate(f.created_at)}
               </span>
@@ -519,7 +522,7 @@ function KnowledgeLayer({ profile, onChanged }: { profile: Profile; onChanged: (
               <button
                 className="link danger"
                 onClick={async () => {
-                  if (!confirm(`Xoá tài liệu "${f.name}"?`)) return;
+                  if (!(await ask({ title: `Xoá tài liệu “${f.name}”?`, message: "Trợ lý sẽ không dùng tài liệu này để trả lời nữa.", confirm: "Xoá tài liệu", danger: true }))) return;
                   await api(`/api/profile-files/${f.id}`, { method: "DELETE" });
                   onChanged();
                 }}
@@ -722,7 +725,7 @@ function TimelyLayer({ profile, onChanged }: { profile: Profile; onChanged: () =
       n={3}
       title="Thông tin thời điểm"
       freq="Thường xuyên · hằng tuần, hằng ngày"
-      intro="Khuyến mãi đang chạy, lịch khai giảng, số chỗ còn, lịch nghỉ… Mỗi dòng nên có ngày hết hạn: hết hạn là tự rời khỏi hướng dẫn, chuông 🔔 nhắc trước 2 ngày. Thông tin ở đây được ưu tiên hơn tài liệu tầng 2."
+      intro="Khuyến mãi đang chạy, lịch khai giảng, số chỗ còn, lịch nghỉ… Mỗi dòng nên có ngày hết hạn: hết hạn là tự rời khỏi hướng dẫn, chuông nhắc trước 2 ngày. Thông tin ở đây được ưu tiên hơn tài liệu tầng 2."
       right={
         <span className={stale ? "freq warn" : "muted small"}>
           {lastUpdate ? `Cập nhật ${daysAgo(lastUpdate) === 0 ? "hôm nay" : `${daysAgo(lastUpdate)} ngày trước`}` : "Chưa có"}
@@ -1002,7 +1005,7 @@ function CopyDialog({ profiles, accounts, onClose }: { profiles: Profile[]; acco
         {profiles.map((p) => (
           <label key={p.id} className="check">
             <input type="checkbox" checked={ids.includes(p.id)} onChange={(e) => setIds((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} />
-            {p.name} {p.tag && <span className="muted small">🏷 {p.tag}</span>}
+            {p.name} {p.tag && <span className="muted small"><Tag className="ic-inl" aria-hidden /> {p.tag}</span>}
           </label>
         ))}
       </div>
@@ -1055,7 +1058,7 @@ function TagPicker({ value, labels, connected, onChange }: { value: string; labe
           <option value="">— Chọn nhãn trong Zalo —</option>
           {labels.map((l) => (
             <option key={l} value={l}>
-              🏷 {l}
+              <Tag className="ic-inl" aria-hidden /> {l}
             </option>
           ))}
           <option value="__new">+ Tạo nhãn mới…</option>

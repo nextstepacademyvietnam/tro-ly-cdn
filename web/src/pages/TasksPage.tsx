@@ -5,6 +5,7 @@ import { Popover, timeAndDay } from "../ui";
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { ScheduleList } from "../schedules/ScheduleList";
 import type { Schedule } from "../schedules/types";
+import { ask } from "../dialog";
 
 export type TaskStatus = "cho_duyet" | "dang_chay" | "tam_dung" | "xong" | "huy";
 export interface TaskProgress {
@@ -376,8 +377,8 @@ function TaskDetail({ id, onBack, onOpenThread }: { id: number; onBack: () => vo
   }, [load]);
   if (!data) return <div className="muted">{error || "Đang tải…"}</div>;
   const t = data.task;
-  const act = async (path: string, confirmText?: string) => {
-    if (confirmText && !confirm(confirmText)) return;
+  const act = async (path: string, question?: Parameters<typeof ask>[0]) => {
+    if (question && !(await ask(question))) return;
     setBusy(true);
     setError("");
     try {
@@ -429,7 +430,7 @@ function TaskDetail({ id, onBack, onOpenThread }: { id: number; onBack: () => vo
               </button>
             )}
             {(t.status === "dang_chay" || t.status === "tam_dung") && (
-              <button type="button" className="small-btn" disabled={busy} onClick={() => void act("finish", "Kết thúc nhiệm vụ? Người chưa gửi sẽ bỏ qua, trợ lý viết báo cáo ngay.")}>
+              <button type="button" className="small-btn" disabled={busy} onClick={() => void act("finish", { title: "Kết thúc nhiệm vụ?", message: "Người chưa gửi sẽ bỏ qua, trợ lý viết báo cáo ngay.", confirm: "Kết thúc nhiệm vụ" })}>
                 <Square aria-hidden /> Kết thúc và báo cáo
               </button>
             )}

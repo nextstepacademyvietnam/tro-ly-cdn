@@ -87,3 +87,12 @@ export function shortTime(ms: number): string {
 }
 export const fullDate = (ms: number) => (ms ? dmy.format(ms) : "—");
 export const timeAndDay = (ms: number) => `${hm.format(ms)} ${dm.format(ms)}`;
+
+/** Phím tắt chỉ chạy khi người dùng không đang gõ chữ và không có hộp thoại nào mở. */
+export function shortcutAllowed(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented || e.altKey || e.metaKey) return false;
+  if (document.querySelector(".modal")) return false;
+  const el = e.target as HTMLElement | null;
+  if (!el) return true;
+  return !(el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}

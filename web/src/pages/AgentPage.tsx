@@ -5,6 +5,7 @@ import { timeAndDay } from "../ui";
 import { BotPanel } from "./BotPanel";
 import { ProfilesPage } from "./ProfilesPage";
 import { TaskCard } from "./TasksPage";
+import { ask } from "../dialog";
 
 type SaveItem = { label: string; call: { tag: string } };
 type Card =
@@ -328,8 +329,8 @@ function AgentChat({
                       type="button"
                       className="icon-only thread-act"
                       aria-label="Xoá đoạn chat"
-                      onClick={() =>
-                        confirm(`Xoá đoạn chat "${t.title || "Đoạn chat mới"}"? Điều trợ lý đã nhớ, kiến thức đã lưu và nhiệm vụ vẫn giữ.`) &&
+                      onClick={async () =>
+                        (await ask({ title: `Xoá đoạn chat “${t.title || "Đoạn chat mới"}”?`, message: "Điều trợ lý đã nhớ, kiến thức đã lưu và nhiệm vụ vẫn giữ.", confirm: "Xoá đoạn chat" })) &&
                         void act(() => api(`/api/agent/threads/${t.id}`, { method: "DELETE" })).then(() => t.id === state.threadId && openThread(null))
                       }
                     >

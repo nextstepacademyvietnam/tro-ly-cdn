@@ -3,6 +3,7 @@ import { BookOpen, Check, Copy, ExternalLink, Plug, RefreshCw, Settings, Unplug,
 import { api } from "../../api";
 import { timeAndDay } from "../../ui";
 import { type Conn, type Kind, KindIcon, NAMES, dm, useConnections } from "./common";
+import { ask } from "../../dialog";
 
 const HINT: Record<Kind, string> = {
   facebook: "Cần một app Meta riêng (khoảng 5 phút) — có hướng dẫn từng bước",
@@ -53,7 +54,7 @@ export function ConnectionsPage() {
     load();
   };
   const disconnect = async (c: Conn) => {
-    if (!confirm(`Ngắt ${c.name}? App xoá khoá đăng nhập, ngừng lấy số mới. Số đã lấy vẫn giữ.`)) return;
+    if (!(await ask({ title: `Ngắt ${c.name}?`, message: "App xoá khoá đăng nhập, ngừng lấy số mới. Số đã lấy vẫn giữ.", confirm: `Ngắt ${c.name}` }))) return;
     await api(`/api/mkt/connections/${c.kind}`, { method: "DELETE" });
     load();
   };

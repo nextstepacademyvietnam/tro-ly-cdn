@@ -1,3 +1,4 @@
+import { UsersRound, Mail, User } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, uploadImage } from "../api";
 import { type AiMode, type Recurrence, type RecurrenceType, type Schedule, type Target, URGENCY_LABEL, type Urgency, vnToday } from "./types";
@@ -224,7 +225,7 @@ export function ScheduleForm({
             <div className="chips">
               {targets.map((t) => (
                 <span key={t.threadId} className={t.threadType === "members" ? "chip members" : "chip"}>
-                  {t.threadType === "group" ? "👥 " : t.threadType === "members" ? "✉️ Nhắn riêng từng thành viên · " : "👤 "}
+                  {t.threadType === "group" ? <UsersRound className="ic-inl" aria-label="Nhóm" /> : t.threadType === "members" ? <><Mail className="ic-inl" aria-hidden /> Nhắn riêng từng thành viên · </> : <User className="ic-inl" aria-label="Chat riêng" />}{" "}
                   {t.name || t.threadId}
                   <button aria-label="Bỏ" onClick={() => setTargets((l) => l.filter((x) => x.threadId !== t.threadId))}>
                     ×
@@ -251,7 +252,7 @@ export function ScheduleForm({
                         setSearch("");
                       }}
                     >
-                      {c.threadType === "group" ? "👥" : "👤"} {c.name} <span className="muted small">{c.hint}</span>
+                      {c.threadType === "group" ? <UsersRound className="ic-inl" aria-label="Nhóm" /> : <User className="ic-inl" aria-label="Chat riêng" />} {c.name} <span className="muted small">{c.hint}</span>
                     </button>
                     {c.threadType === "group" && (
                       <button

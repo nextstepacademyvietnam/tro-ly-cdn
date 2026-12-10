@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { type Account, api } from "../api";
 import { AdminZalo } from "../admin/AdminZalo";
+import { ask, askText } from "../dialog";
 
 type State = "logged_out" | "waiting_qr" | "scanned" | "connecting" | "connected" | "reconnecting" | "error";
 interface Status {
@@ -65,14 +66,14 @@ export function AccountsPage({
 
   const rename = async () => {
     if (!account) return;
-    const name = prompt("Tên tài khoản:", account.name);
+    const name = await askText({ title: "Đổi tên tài khoản", label: "Tên tài khoản", value: account.name, confirm: "Lưu tên" });
     if (!name?.trim()) return;
     await api(`/api/accounts/${account.id}`, { method: "PUT", body: { name } });
     await onAccountsChanged();
   };
   const removeAccount = async () => {
     if (!account) return;
-    if (!confirm(`Xoá tài khoản "${account.name}"? Trợ lý đăng xuất nick này và xoá hộp thư, tính cách, lịch gửi của nó. Không hoàn tác được.`)) return;
+    if (!(await ask({ title: `Xoá tài khoản “${account.name}”?`, message: "Trợ lý đăng xuất nick này và xoá hộp thư, tính cách, lịch gửi của nó. Không hoàn tác được.", confirm: "Xoá tài khoản", danger: true }))) return;
     try {
       await api(`/api/accounts/${account.id}`, { method: "DELETE" });
       await onAccountsChanged();
@@ -145,7 +146,7 @@ export function AccountsPage({
               type="button"
               className="link small danger"
               disabled={busy}
-              onClick={() => confirm("Đăng xuất Zalo khỏi trợ lý? Lần sau phải quét QR lại.") && act("/api/zalo/logout")}
+              onClick={async () => (await ask({ title: "Đăng xuất Zalo khỏi trợ lý?", message: "Trợ lý ngừng nhận và gửi tin cho nick này. Lần sau phải quét mã QR lại.", confirm: "Đăng xuất Zalo" })) && act("/api/zalo/logout")}
             >
               Đăng xuất Zalo
             </button>

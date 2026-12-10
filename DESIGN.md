@@ -11,12 +11,15 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 
 ## Giao diện
 - Bộ mặt: Soft (P13): sidebar 240px, header 56px, card không viền nổi bằng bóng nhẹ, font Be Vietnam Pro (đóng gói qua `@fontsource`, chạy được khi máy không có mạng)
-- Sắc: Neutral (P17): huy hiệu chờ lâu (từ 15 phút, từ 1 giờ) để xám, chưa tô màu
+- Sắc: Neutral (P17); huy hiệu chờ tô theo mức (`waitLevel`): dưới 15 phút xám, từ 15 phút `--warning`, từ 1 giờ `--error-strong`
 - Màu nhấn: xanh Zalo `#0068ff` (tối `#4d94ff`), token `--primary` ở khối "MÀU DỰ ÁN" cuối `web/src/tokens.css`
 - Phong cách: nổi nhẹ (P7), không glass, không gradient
 - Nền tối: có, class `dark` trên `<html>`; nút ở chân sidebar đổi theo máy → sáng → tối
 - CSS thuần (không Tailwind): token `web/src/tokens.css`, kiểu chung `web/src/styles.css`, khung app và Hộp thư `web/src/shell.css`. Icon: `lucide-react`
 - Dễ dùng (`web/src/a11y.css`, nạp cuối cùng): vòng focus `--border-focus` chỉ khi dùng bàn phím (`:focus-visible`), viền ô nhập / ô tích / công tắc tắt dùng `--control-border` (đạt 3:1; `--border-strong` chỉ cho đường kẻ trang trí), màn cảm ứng (`pointer: coarse`) nút cao tối thiểu 44px, nút nhỏ trong chip / ảnh / nút chữ giữ hình nhưng nới vùng chạm vô hình
+- Hỏi lại (`web/src/dialog.tsx`, `<DialogHost />` gắn ở `App.tsx`): không dùng `confirm()` / `prompt()` của trình duyệt; gọi `await ask({ title, message, confirm, danger })` hoặc `await askText({ title, label, value, confirm })`. Nút đồng ý ghi đúng việc ("Xoá tài khoản", không ghi "OK"); việc không hoàn tác được thì `danger: true` (nút đỏ, focus sẵn ở nút Huỷ)
+- Biểu tượng: chỉ dùng `lucide-react`, không dùng emoji làm biểu tượng; biểu tượng giữa dòng chữ dùng lớp `.ic-inl`
+- Phím tắt Hộp thư: J / K chuyển hội thoại, `/` tới ô tìm, E tới ô sửa nháp đầu, Ctrl+Enter gửi nháp đầu; không chạy khi đang gõ hoặc có hộp thoại mở (`shortcutAllowed` ở `ui.tsx`)
 
 ## Người dùng dặn
 - (chưa có)
@@ -29,7 +32,7 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 - Cài đặt → Kết nối Zalo (`pages/AccountsPage.tsx` section connect): kết nối, mã QR, đổi tên, xoá, thêm tài khoản. Giới hạn tin tự gửi ở tab Giới hạn & an toàn; Báo về Zalo + Admin + Báo cáo định kỳ ở tab Báo cáo & admin
 - Nhóm Zalo, thẻ "Cách gọi trợ lý trong nhóm" (`pages/CallWordsCard.tsx`): dưới danh sách nhóm, từ gọi hiện thành chip, Sửa mở ô nhập
 - Chăm sóc (`pages/CarePage.tsx`, `care/CareSection.tsx`, `care.css`): mục "Chăm sóc" cuối cột thông tin Hộp thư (khối lịch nền `--primary-light`, nhãn trên nội dung dưới vì cột hẹp, 2 nút lịch một hàng + "Phân tích lại" hàng riêng), trang Chăm sóc dùng dòng `ib-row` của Hộp thư + ô lọc `ib-seg` (điện thoại 2×2), thẻ nháp tin chăm sóc nền `--success-bg`, thẻ cài đặt ở trang Tính cách
-- Khách chờ lâu, gợi ý nhãn (`pages/InboxPage.tsx`, cuối `shell.css`): huy hiệu "Khách chờ" xám như các huy hiệu chờ khác; thẻ `task-card wait-card` trên ô nhắn nền `--warning-bg` (nhờ trợ lý soạn, gắn nhãn gợi ý, không cần trả lời); khối `sug-box` nền `--primary-light` dưới nhãn trợ lý ở cột thông tin
+- Khách chờ lâu, gợi ý nhãn (`pages/InboxPage.tsx`, cuối `shell.css`): huy hiệu "Khách chờ" tô màu theo mức như các huy hiệu chờ khác; thẻ `task-card wait-card` trên ô nhắn nền `--warning-bg` (nhờ trợ lý soạn, gắn nhãn gợi ý, không cần trả lời); khối `sug-box` nền `--primary-light` dưới nhãn trợ lý ở cột thông tin
 - Gợi ý hỏi đáp (`pages/ProfilesPage.tsx` tầng 2, cuối `styles.css`): khối `learn-box` nền `--primary-light` trên danh sách hỏi đáp, mỗi gợi ý sửa được trước khi thêm; nút "Tìm gợi ý" xuống dòng khi cột hẹp
 - Khách trong CRM (`crm/CrmSection.tsx`, cuối `care.css`): mục ở cột thông tin Hộp thư trên mục Chăm sóc, mỗi bản ghi một khối nền `--background` (loại + huy hiệu trạng thái, tên · ngày, danh sách nhãn trên nội dung dưới, link Mở trong Pancake), ô nhập số khi chưa có
 - MKT · Kết nối, thẻ Pancake: khối `mkt-match` nền `--background` dưới tên thẻ, một dòng tiến độ + thanh `--primary` 6px + dòng phụ (hôm nay đã tìm, tạm dừng)

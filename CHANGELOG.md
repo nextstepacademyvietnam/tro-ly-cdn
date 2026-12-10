@@ -9,10 +9,17 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Mới
+- **Phím tắt trong Hộp thư** (máy tính): J / K chuyển xuống / lên hội thoại, / tới ô tìm, E sửa nháp, Ctrl + Enter gửi nháp.
+
 ### Sửa
 - Ô nhập, ô tích và công tắc có viền rõ hơn, dễ nhận ra chỗ gõ, chỗ bật.
 - Dùng phím Tab để đi giữa các nút giờ thấy rõ đang đứng ở nút nào.
 - Trên điện thoại, nút bấm to hơn, dễ chạm trúng.
+- Hỏi lại trước khi xoá, gỡ, ngắt kết nối giờ hiện ngay trong app thay cho hộp thoại của trình duyệt: nút ghi rõ việc sẽ làm, việc không hoàn tác được thì nút đỏ và con trỏ đứng sẵn ở nút Huỷ.
+- Nhãn "chờ" trong Hộp thư đổi màu theo thời gian khách chờ: từ 15 phút màu vàng, từ 1 giờ màu đỏ, liếc là thấy ai cần trả lời trước.
+- Chữ nhỏ nhất trong app to hơn một chút, dễ đọc hơn.
+- Biểu tượng nhãn, nhóm, lịch gửi đồng bộ một kiểu, không còn lẫn emoji.
 
 ## [0.7.1] - 2026-12-05
 

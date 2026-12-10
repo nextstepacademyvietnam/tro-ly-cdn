@@ -1,6 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Send,
   Ban,
   CalendarDays,
   Check,
@@ -13,8 +12,10 @@ import {
   Plus,
   RefreshCw,
   ScanSearch,
-  Sparkles,
   Search,
+  Send,
+  Sparkles,
+  Tag,
   TriangleAlert,
   UserMinus,
   UserPlus,
@@ -26,6 +27,7 @@ import { can, type Account, type Profile, api, getCurrentAccount, uploadImage } 
 import { CallWordsCard } from "./CallWordsCard";
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { Popover } from "../ui";
+import { ask } from "../dialog";
 
 // ---------- Kiểu dữ liệu (khớp src/server/routes/groups.ts) ----------
 interface GroupSummary {
@@ -846,7 +848,7 @@ function WelcomeTab({ base, onSaved }: { base: string; onSaved: () => void }) {
   const cancel = async (w: WelcomeRow) => {
     const members = JSON.parse(w.members) as { name: string }[];
     const who = members.map((m) => m.name || "bạn mới").join(", ");
-    if (!confirm(`Huỷ lời chào ${w.kind === "group" ? "trong nhóm" : "riêng"} cho ${who}? Tin này sẽ không được gửi.`)) return;
+    if (!(await ask({ title: `Huỷ lời chào ${w.kind === "group" ? "trong nhóm" : "riêng"} cho ${who}?`, message: "Tin này sẽ không được gửi.", confirm: "Huỷ lời chào", cancel: "Giữ lời chào" }))) return;
     setLogError("");
     try {
       setLog((await api<{ log: WelcomeRow[] }>(`${base}/welcome/${w.id}/cancel`, { method: "POST" })).log);
@@ -1090,7 +1092,7 @@ function GroupPersona({ group, onChanged }: { group: GroupSummary; onChanged: ()
         trigger={({ toggle }) => (
           <button type="button" className="grp-persona-btn" onClick={toggle} disabled={profiles === null}>
             <Sparkles aria-hidden />
-            <span className="grow">{current ? `${current.name} · 🏷 ${current.tag}` : "Chưa chọn tính cách"}</span>
+            <span className="grow">{current ? <>{current.name} · <Tag className="ic-inl" aria-hidden /> {current.tag}</> : "Chưa chọn tính cách"}</span>
             <ChevronDown aria-hidden />
           </button>
         )}
@@ -1114,7 +1116,7 @@ function GroupPersona({ group, onChanged }: { group: GroupSummary; onChanged: ()
                 <span className="menu-text">
                   <span>{p.name}</span>
                   <span className="menu-sub">
-                    🏷 {p.tag} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
+                    <Tag className="ic-inl" aria-hidden /> {p.tag} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
                     {p.care?.enabled ? " · có chăm sóc chủ động" : ""}
                   </span>
                 </span>

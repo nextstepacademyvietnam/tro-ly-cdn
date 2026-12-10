@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Download, FileSpreadsheet, FileText, Lightbulb,
 import { can, api, getCurrentAccount } from "../api";
 import { fullDate } from "../ui";
 import { InsightDashboard } from "./InsightDashboard";
+import { ask } from "../dialog";
 
 type Kind = "noi_dau" | "mong_muon" | "ly_do_chua_mua" | "cau_hoi" | "khen" | "che" | "doi_thu";
 type Buy = "da_mua" | "chua_mua" | "khong_ro";
@@ -136,7 +137,7 @@ export function InsightPage({ onOpenThread, onNeedEngine }: { onOpenThread: (thr
   };
 
   const removeQuote = async (topicId: number, id: number) => {
-    if (!confirm("Bỏ câu này khỏi Insight? (AI ghi sai hoặc không phải ý của khách)")) return;
+    if (!(await ask({ title: "Bỏ câu này khỏi Insight?", message: "Dùng khi AI ghi sai hoặc đây không phải ý của khách.", confirm: "Bỏ câu này" }))) return;
     await api(`/api/insight/quotes/${id}`, { method: "DELETE" });
     setOpen((o) => (Array.isArray(o[topicId]) ? { ...o, [topicId]: (o[topicId] as Quote[]).filter((x) => x.id !== id) } : o));
     load();
