@@ -16,6 +16,7 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 - Phong cách: nổi nhẹ (P7), không glass, không gradient
 - Nền tối: có, class `dark` trên `<html>`; nút ở chân sidebar đổi theo máy → sáng → tối
 - CSS thuần (không Tailwind): token `web/src/tokens.css`, kiểu chung `web/src/styles.css`, khung app và Hộp thư `web/src/shell.css`. Icon: `lucide-react`
+- Dễ dùng (`web/src/a11y.css`, nạp cuối cùng): vòng focus `--border-focus` chỉ khi dùng bàn phím (`:focus-visible`), viền ô nhập / ô tích / công tắc tắt dùng `--control-border` (đạt 3:1; `--border-strong` chỉ cho đường kẻ trang trí), màn cảm ứng (`pointer: coarse`) nút cao tối thiểu 44px, nút nhỏ trong chip / ảnh / nút chữ giữ hình nhưng nới vùng chạm vô hình
 
 ## Người dùng dặn
 - (chưa có)
