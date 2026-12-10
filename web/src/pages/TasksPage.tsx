@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Bot, CalendarPlus, CheckCircle2, ListChecks, LoaderCircle, Pause, Play, Plus, Rocket, Square, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Bot, CalendarClock, CalendarPlus, CheckCircle2, CircleAlert, ClockAlert, Ellipsis, ListChecks, LoaderCircle, Pause, Play, Plus, Rocket, RotateCw, Square, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { Popover, timeAndDay } from "../ui";
 import { ScheduleForm } from "../schedules/ScheduleForm";
-import { ScheduleList } from "../schedules/ScheduleList";
+import { ScheduleRow, dayGroup, pastDay, timeOnly } from "../schedules/ScheduleRow";
 import type { Schedule } from "../schedules/types";
 import { ask } from "../dialog";
 
@@ -207,11 +207,97 @@ export function TaskCard({ taskId, onOpen }: { taskId: number; onOpen: (id: numb
   );
 }
 
-/** Trang Nhiệm vụ: danh sách có thanh tiến độ, bấm vào xem chi tiết người nhận và phản hồi. */
-export type SendFilter = "chay" | "duyet" | "dinhky" | "xong";
+export type SendFilter = "chay" | "duyet" | "xong";
+
+/** Một việc cần chủ shop xử lý, gom từ nhiệm vụ và lịch. */
+interface NeedItem {
+  key: string;
+  level: "high" | "mid";
+  icon: ReactNode;
+  title: string;
+  text: string;
+  act: string;
+  run: () => void;
+}
+
+/** Dòng nhiệm vụ (Nhờ trợ lý) trong danh sách Gửi tin. */
+function TaskRow({ t, onOpen, onChanged }: { t: TaskView; onOpen: () => void; onChanged: () => void }) {
+  const running = t.status === "dang_chay";
+  const [time, day] = running ? ["Đang gửi", `${t.progress.sent}/${t.progress.total}`] : t.status === "cho_duyet" ? ["—", "Chờ duyệt"] : t.status === "tam_dung" ? ["—", "Tạm dừng"] : ["—", t.finishedAt ? timeAndDay(t.finishedAt) : STATUS_LABEL[t.status]];
+  const act = (path: string) => api(`/api/tasks/${t.id}/${path}`, { method: "POST" }).then(onChanged);
+  return (
+    <li className="send-row-wrap">
+      <div className="send-row" onClick={onOpen}>
+        <span className="ico-tile" data-tone="brand">
+          <Bot aria-hidden="true" />
+        </span>
+        <div className="send-row-main">
+          <div className="send-row-title">
+            <strong>{t.title}</strong>
+            {t.status === "tam_dung" && <span className="status-pill paused">Tạm dừng</span>}
+            {t.status === "cho_duyet" && <span className="badge" data-level="mid">Chờ duyệt</span>}
+          </div>
+          <div className="muted small send-row-meta">
+            Nhờ trợ lý · {t.targetText} · Gửi một lần, theo dõi phản hồi
+          </div>
+          {t.status !== "huy" && t.status !== "cho_duyet" && <TaskBar p={t.progress} />}
+        </div>
+        <div className="send-when">
+          <b>{time}</b>
+          <span className="muted small">{day}</span>
+        </div>
+        <div onClick={(e) => e.stopPropagation()}>
+          <Popover
+            align="end"
+            trigger={({ toggle }) => (
+              <button type="button" className="icon-only ghost" aria-label="Thao tác" onClick={toggle}>
+                <Ellipsis aria-hidden="true" />
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <button type="button" role="menuitem" className="menu-item" onClick={() => (close(), onOpen())}>
+                  <ListChecks aria-hidden="true" /> Xem chi tiết
+                </button>
+                {running && (
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => (close(), void act("pause"))}>
+                    <Pause aria-hidden="true" /> Tạm dừng
+                  </button>
+                )}
+                {t.status === "tam_dung" && (
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => (close(), void act("resume"))}>
+                    <Play aria-hidden="true" /> Chạy tiếp
+                  </button>
+                )}
+              </>
+            )}
+          </Popover>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function SkeletonRows({ n }: { n: number }) {
+  return (
+    <div className="card send-list" aria-busy="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="sk-row">
+          <span className="ico-tile" />
+          <div>
+            <span className="sk t" />
+            <span className="sk s" />
+          </div>
+          <span className="sk" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /**
- * Trang Gửi tin (gộp Lịch gửi và Nhiệm vụ): một danh sách chung, lọc Đang chạy / Chờ duyệt / Định kỳ / Đã xong.
+ * Trang Gửi tin (gộp Lịch gửi và Nhiệm vụ). Việc cần bạn xử lý đứng đầu; phần còn lại xếp theo giờ gửi.
  * - Nhiệm vụ: trợ lý lập từ câu bạn nói, gửi một lần, theo dõi phản hồi, báo cáo. Chỉ chủ / quản lý (canTasks).
  * - Lịch gửi: bạn tự tạo, lặp lại được (nhắc lịch học, chào buổi sáng…). Hai loại dùng chung hàng đợi gửi an toàn.
  */
@@ -233,19 +319,22 @@ export function SendPage({
   const [filter, setFilter] = useState<SendFilter>(initialFilter ?? "chay");
   const [open, setOpen] = useState<number | null>(openId);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Schedule | null>(null);
   const [error, setError] = useState("");
+  const [busyNeed, setBusyNeed] = useState("");
   useEffect(() => setOpen(openId), [openId]);
   useEffect(() => {
     if (initialFilter) setFilter(initialFilter);
   }, [initialFilter]);
   const load = useCallback(() => {
+    setError("");
     if (canTasks)
       api<{ tasks: TaskView[] }>("/api/tasks")
         .then((r) => setTasks(r.tasks))
         .catch((e) => setError((e as Error).message));
     api<{ schedules: Schedule[] }>("/api/schedules")
       .then((r) => setSchedules(r.schedules))
-      .catch((e) => (setSchedules([]), setError((e as Error).message)));
+      .catch((e) => setError((e as Error).message));
   }, [canTasks]);
   useEffect(() => {
     load();
@@ -253,113 +342,236 @@ export function SendPage({
     return () => clearInterval(i);
   }, [load]);
   if (open) return <TaskDetail id={open} onBack={() => (setOpen(null), load())} onOpenThread={onOpenThread} />;
-  if (!schedules) return <div className="muted">{error || "Đang tải…"}</div>;
+
+  const head = (
+    <div className="page-head">
+      <div>
+        <h2>Gửi tin</h2>
+        <p className="muted small">
+          Mọi tin gửi chủ động cho khách và nhóm: nhờ trợ lý lập kế hoạch, hoặc tự tạo lịch lặp lại. Tất cả đi qua hàng chờ an toàn: giãn cách, tối đa 100 tin riêng mỗi ngày, nghỉ 21:30–07:30.
+        </p>
+      </div>
+      {canTasks ? (
+        <Popover
+          align="end"
+          trigger={({ toggle }) => (
+            <button type="button" className="primary" onClick={toggle}>
+              <Plus aria-hidden /> Gửi tin mới
+            </button>
+          )}
+        >
+          {(close) => (
+            <div className="send-new-menu">
+              <button type="button" onClick={() => (close(), onAsk())}>
+                <Bot aria-hidden />
+                <span>
+                  <b>Nhờ trợ lý</b>
+                  <span className="muted small">Nói việc cần gửi, trợ lý chọn người nhận, viết tin, theo dõi phản hồi. Bạn duyệt rồi chạy.</span>
+                </span>
+              </button>
+              <button type="button" onClick={() => (close(), setCreating(true))}>
+                <CalendarPlus aria-hidden />
+                <span>
+                  <b>Tự tạo lịch</b>
+                  <span className="muted small">Tự viết tin, chọn nơi nhận, giờ gửi; lặp hằng ngày / tuần / tháng được.</span>
+                </span>
+              </button>
+            </div>
+          )}
+        </Popover>
+      ) : (
+        <button type="button" className="primary" onClick={() => setCreating(true)}>
+          <Plus aria-hidden /> Gửi tin mới
+        </button>
+      )}
+    </div>
+  );
+  const forms = (
+    <>
+      {creating && <ScheduleForm onClose={() => setCreating(false)} onSaved={() => (setCreating(false), load())} />}
+      {editing && <ScheduleForm initial={editing} onClose={() => setEditing(null)} onSaved={() => (setEditing(null), load())} />}
+    </>
+  );
+
+  if (!schedules) {
+    if (error)
+      return (
+        <div className="page-stack">
+          {head}
+          <div className="notice bad err-row" role="alert">
+            <CircleAlert size={16} aria-hidden="true" />
+            <span className="grow">Không tải được danh sách tin gửi. App trên máy có thể đang khởi động lại.</span>
+            <button type="button" className="small-btn" onClick={load}>
+              <RotateCw size={14} aria-hidden="true" /> Thử lại
+            </button>
+          </div>
+        </div>
+      );
+    return (
+      <div className="page-stack">
+        {head}
+        <SkeletonRows n={2} />
+        <SkeletonRows n={4} />
+      </div>
+    );
+  }
+
   const live = (sc: Schedule) => sc.status === "active" || sc.status === "paused";
-  const once = (sc: Schedule) => sc.recurrence.type === "once";
+  const retryRun = async (key: string, runId: number) => {
+    setBusyNeed(key);
+    try {
+      await api(`/api/schedule-runs/${runId}/retry`, { method: "POST" });
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyNeed("");
+    }
+  };
+  const sendNow = async (key: string, sc: Schedule) => {
+    if (!(await ask({ title: `Gửi ngay “${sc.title || "lịch này"}”?`, message: "Lịch hẹn vẫn giữ nguyên.", confirm: "Gửi ngay" }))) return;
+    setBusyNeed(key);
+    try {
+      await api(`/api/schedules/${sc.id}/send-now`, { method: "POST" });
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyNeed("");
+    }
+  };
+
+  // Cần bạn xử lý: lượt lỗi, lượt lỡ giờ, khách trả lời cần bạn, kế hoạch chờ duyệt.
+  const needs: NeedItem[] = [];
+  const needSchedule = new Set<number>();
+  for (const sc of schedules.filter(live)) {
+    const r = sc.lastRuns[0];
+    if (r?.status === "failed") {
+      needSchedule.add(sc.id);
+      needs.push({ key: `f${sc.id}`, level: "high", icon: <CircleAlert aria-hidden="true" />, title: sc.title || sc.text.slice(0, 80), text: `Lượt ${timeOnly(r.doneAt)} ${pastDay(r.doneAt)} lỗi${r.error ? `: ${r.error}` : ""}`, act: "Gửi lại", run: () => void retryRun(`f${sc.id}`, r.id) });
+    } else if (r?.status === "missed") {
+      needSchedule.add(sc.id);
+      needs.push({ key: `m${sc.id}`, level: "mid", icon: <ClockAlert aria-hidden="true" />, title: sc.title || sc.text.slice(0, 80), text: `Lỡ giờ ${timeOnly(r.plannedAt || r.doneAt)} ${pastDay(r.plannedAt || r.doneAt)}${r.error ? ` (${r.error})` : ""}`, act: "Gửi ngay", run: () => void sendNow(`m${sc.id}`, sc) });
+    }
+  }
+  const needTask = new Set<number>();
+  for (const t of tasks) {
+    if (t.status === "cho_duyet") {
+      needTask.add(t.id);
+      needs.push({ key: `d${t.id}`, level: "mid", icon: <Bot aria-hidden="true" />, title: t.title, text: "Trợ lý đã lập kế hoạch, chờ bạn duyệt tin mẫu", act: "Xem và duyệt", run: () => setOpen(t.id) });
+    } else if (t.status === "dang_chay" && t.progress.needYou > 0) {
+      needTask.add(t.id);
+      needs.push({ key: `n${t.id}`, level: "high", icon: <CircleAlert aria-hidden="true" />, title: t.title, text: `${t.progress.needYou} khách trả lời cần bạn trả lời tiếp`, act: "Mở hội thoại", run: () => setOpen(t.id) });
+    }
+  }
+  needs.sort((a, b) => (a.level === b.level ? 0 : a.level === "high" ? -1 : 1));
+
   const groups: Record<SendFilter, { tasks: TaskView[]; schedules: Schedule[] }> = {
-    chay: { tasks: tasks.filter((t) => t.status === "dang_chay" || t.status === "tam_dung"), schedules: schedules.filter((x) => live(x) && once(x)) },
+    chay: { tasks: tasks.filter((t) => t.status === "dang_chay" || t.status === "tam_dung"), schedules: schedules.filter(live) },
     duyet: { tasks: tasks.filter((t) => t.status === "cho_duyet"), schedules: [] },
-    dinhky: { tasks: [], schedules: schedules.filter((x) => live(x) && !once(x)) },
     xong: { tasks: tasks.filter((t) => t.status === "xong" || t.status === "huy"), schedules: schedules.filter((x) => !live(x)) },
   };
-  const tabs: [SendFilter, string][] = [
-    ["chay", "Đang chạy"],
-    ...(canTasks ? ([["duyet", "Chờ duyệt"]] as [SendFilter, string][]) : []),
-    ["dinhky", "Định kỳ"],
-    ["xong", "Đã xong"],
-  ];
+  const tabs: [SendFilter, string][] = [["chay", "Đang chạy"], ...(canTasks ? ([["duyet", "Chờ duyệt"]] as [SendFilter, string][]) : []), ["xong", "Đã xong"]];
   const g = groups[filter];
-  const empty = !g.tasks.length && !g.schedules.length;
-  const EMPTY: Record<SendFilter, string> = {
-    chay: canTasks ? 'Chưa có gì đang gửi. Bấm "Gửi tin mới": nhờ trợ lý (VD "nhắn từng người trong nhóm X hỏi cảm nhận") hoặc tự tạo lịch.' : 'Chưa có lịch nào đang chờ gửi. Bấm "Gửi tin mới" để tạo.',
-    duyet: "Không có kế hoạch nào chờ duyệt.",
-    dinhky: "Chưa có lịch lặp lại. Dùng cho tin gửi đều đặn: nhắc lịch học hằng tuần, chào buổi sáng trong nhóm…",
-    xong: "Chưa có gì đã xong.",
-  };
+  const nothing = !tasks.length && !schedules.length;
+  const scheduleRow = (sc: Schedule) => <ScheduleRow key={`s${sc.id}`} s={sc} onChanged={load} onEdit={setEditing} />;
+  const taskRow = (t: TaskView) => <TaskRow key={`t${t.id}`} t={t} onOpen={() => setOpen(t.id)} onChanged={load} />;
+
+  let list: ReactNode;
+  if (filter === "chay") {
+    // Việc đã nằm ở ô Cần bạn thì không lặp lại trong danh sách.
+    const ts = g.tasks.filter((t) => !needTask.has(t.id));
+    const ss = g.schedules.filter((x) => !needSchedule.has(x.id));
+    const at = (x: Schedule) => (x.members && x.members.pending > 0 ? Date.now() : (x.nextRunAt ?? Number.MAX_SAFE_INTEGER));
+    const by = (k: "nay" | "mai" | "sau") => ss.filter((x) => dayGroup(at(x)) === k).sort((a, b) => at(a) - at(b));
+    const sections: [string, ReactNode[]][] = [
+      ["Hôm nay", [...ts.filter((t) => t.status === "dang_chay").map(taskRow), ...by("nay").map(scheduleRow)]],
+      ["Ngày mai", by("mai").map(scheduleRow)],
+      ["Sau đó", [...by("sau").map(scheduleRow), ...ts.filter((t) => t.status !== "dang_chay").map(taskRow)]],
+    ];
+    const shown = sections.filter(([, rows]) => rows.length);
+    list = shown.length ? (
+      <section className="card send-list">
+        {shown.map(([label, rows]) => (
+          <div key={label}>
+            <div className="send-day">{label}</div>
+            <ul className="send-rows">{rows}</ul>
+          </div>
+        ))}
+      </section>
+    ) : (
+      <div className="card muted small">{needs.length ? "Những việc còn lại đều nằm ở ô Cần bạn xử lý." : "Chưa có gì đang gửi."}</div>
+    );
+  } else {
+    const rows = [...g.tasks.map(taskRow), ...g.schedules.map(scheduleRow)];
+    list = rows.length ? (
+      <section className="card send-list">
+        <ul className="send-rows">{rows}</ul>
+      </section>
+    ) : (
+      <div className="card muted small">{filter === "duyet" ? "Không có kế hoạch nào chờ duyệt." : "Chưa có gì đã xong."}</div>
+    );
+  }
+
   return (
-    <div className="tasks">
-      <div className="tasks-head">
-        <div>
-          <h2>Gửi tin</h2>
-          <p className="muted small">
-            Mọi tin gửi chủ động cho khách và nhóm: nhờ trợ lý lập kế hoạch (gửi một lần, theo dõi khách phản hồi), hoặc tự tạo lịch (lặp lại được). Tất cả đi qua
-            hàng chờ an toàn: giãn cách, tối đa 100 tin riêng mỗi ngày, nghỉ 21:30–07:30.
-          </p>
-        </div>
-        {canTasks ? (
-          <Popover
-            align="end"
-            trigger={({ toggle }) => (
-              <button type="button" className="primary" onClick={toggle}>
-                <Plus aria-hidden /> Gửi tin mới
+    <div className="page-stack">
+      {head}
+      {error && <div className="notice bad small">{error}</div>}
+      {nothing ? (
+        <div className="card empty-block">
+          <span className="ico-tile lg">
+            <CalendarClock aria-hidden="true" />
+          </span>
+          <h3>Chưa có tin nào đang gửi</h3>
+          <p className="muted">Nhờ trợ lý nhắn từng người trong một nhóm và theo dõi ai trả lời, hoặc tự tạo lịch nhắc lặp lại hằng tuần.</p>
+          <div className="row">
+            {canTasks && (
+              <button type="button" className="primary" onClick={onAsk}>
+                <Bot aria-hidden="true" /> Nhờ trợ lý
               </button>
             )}
-          >
-            {(close) => (
-              <div className="send-new-menu">
-                <button type="button" onClick={() => (close(), onAsk())}>
-                  <Bot aria-hidden />
-                  <span>
-                    <b>Nhờ trợ lý</b>
-                    <span className="muted small">Nói việc cần gửi, trợ lý chọn người nhận, viết tin, theo dõi phản hồi. Bạn duyệt rồi chạy.</span>
-                  </span>
-                </button>
-                <button type="button" onClick={() => (close(), setCreating(true))}>
-                  <CalendarPlus aria-hidden />
-                  <span>
-                    <b>Tự tạo lịch</b>
-                    <span className="muted small">Tự viết tin, chọn nơi nhận, giờ gửi; lặp hằng ngày / tuần / tháng được.</span>
-                  </span>
-                </button>
-              </div>
-            )}
-          </Popover>
-        ) : (
-          <button type="button" className="primary" onClick={() => setCreating(true)}>
-            <Plus aria-hidden /> Gửi tin mới
-          </button>
-        )}
-      </div>
-      <div className="seg" role="tablist" aria-label="Lọc">
-        {tabs.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>
-            {label} ({groups[k].tasks.length + groups[k].schedules.length})
-          </button>
-        ))}
-      </div>
-      {error && <div className="notice bad small">{error}</div>}
-      {empty ? (
-        <div className="card muted small">{EMPTY[filter]}</div>
+            <button type="button" className={canTasks ? "" : "primary"} onClick={() => setCreating(true)}>
+              <CalendarPlus aria-hidden="true" /> Tự tạo lịch
+            </button>
+          </div>
+        </div>
       ) : (
-        <div className="task-list">
-          {g.tasks.map((t) => (
-            <button key={`t${t.id}`} type="button" className="card task-row" onClick={() => setOpen(t.id)}>
-              <div className="task-row-head">
-                <strong>{t.title}</strong>
-                <span className="row-badges">
-                  <span className="badge kind-badge">Nhờ trợ lý · theo dõi phản hồi</span>
-                  <span className={`badge task-st-${t.status}`}>{STATUS_LABEL[t.status]}</span>
+        <>
+          {needs.length > 0 && (
+            <section className="card need-card">
+              <div className="need-head">
+                <strong>Cần bạn xử lý</strong>
+                <span className="badge" data-level="high">
+                  {needs.length}
                 </span>
               </div>
-              <div className="muted small">
-                {t.accountName} · {GOAL_LABEL[t.goal]} · {t.targetText}
-                {t.status === "cho_duyet" ? "" : t.startAt > Date.now() ? ` · bắt đầu ${timeAndDay(t.startAt)}` : ""}
-              </div>
-              {t.status !== "huy" && <TaskBar p={t.progress} />}
-            </button>
-          ))}
-          {g.schedules.length > 0 && <ScheduleList schedules={g.schedules} onChanged={load} />}
-        </div>
+              {needs.map((n) => (
+                <div key={n.key} className="need-row">
+                  <span className="ico-tile" data-tone={n.level}>
+                    {n.icon}
+                  </span>
+                  <div className="need-text">
+                    <strong>{n.title}</strong>
+                    <span className="muted small">{n.text}</span>
+                  </div>
+                  <button type="button" className="small-btn" disabled={busyNeed === n.key} onClick={n.run}>
+                    {busyNeed === n.key ? "Đang làm…" : n.act}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          <div className="seg" role="tablist" aria-label="Lọc">
+            {tabs.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>
+                {label} ({groups[k].tasks.length + groups[k].schedules.length})
+              </button>
+            ))}
+          </div>
+          {list}
+        </>
       )}
-      {creating && (
-        <ScheduleForm
-          onClose={() => setCreating(false)}
-          onSaved={() => {
-            setCreating(false);
-            load();
-          }}
-        />
-      )}
+      {forms}
     </div>
   );
 }

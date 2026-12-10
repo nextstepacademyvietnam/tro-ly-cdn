@@ -20,6 +20,9 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 - Nhãn "chờ" trong Hộp thư đổi màu theo thời gian khách chờ: từ 15 phút màu vàng, từ 1 giờ màu đỏ, liếc là thấy ai cần trả lời trước.
 - Chữ nhỏ nhất trong app to hơn một chút, dễ đọc hơn.
 - Biểu tượng nhãn, nhóm, lịch gửi đồng bộ một kiểu, không còn lẫn emoji.
+- **Trang Gửi tin gọn hơn**: việc cần bạn xử lý (lượt gửi lỗi, lỡ giờ, khách trả lời cần bạn, kế hoạch chờ duyệt) đứng đầu trang, mỗi việc một nút; phần còn lại xếp theo Hôm nay / Ngày mai / Sau đó. Các thao tác Sửa, Tạm dừng, Gửi ngay, Nhân bản, Huỷ, Xoá gom vào nút ⋯ của từng dòng.
+- **Trang Tính cách chia thẻ**: nhãn Zalo và số hội thoại đang gắn hiện ngay đầu trang; Cài đặt, Danh tính, Kiến thức, Thời điểm, Chăm sóc, Luật an toàn mỗi phần một thẻ; nút Lưu luôn nằm ở đáy; khung chat thử luôn ở bên phải.
+- **Mô hình AI cho biết trợ lý có đang chạy không**: đầu trang ghi đang dùng gói nào, kiểm lần cuối lúc nào, trả lời sau mấy giây, kèm nút Kiểm tra lại. Nút Lưu chỉ bấm được sau khi kiểm tra kết nối chạy được.
 
 ## [0.7.1] - 2026-12-05
 
