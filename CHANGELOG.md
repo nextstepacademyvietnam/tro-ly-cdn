@@ -9,6 +9,8 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+## [0.8.0] - 2026-12-10
+
 ### Mới
 - **Phím tắt trong Hộp thư** (máy tính): J / K chuyển xuống / lên hội thoại, / tới ô tìm, E sửa nháp, Ctrl + Enter gửi nháp.
 
