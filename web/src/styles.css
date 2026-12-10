@@ -130,6 +130,13 @@ details summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: grid; place-items: center; padding: 16px; z-index: 60; }
 .modal-body { width: min(800px, 100%); max-height: 85vh; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--elevation-modal); }
+/* Hộp hỏi của app (dialog.tsx), thay confirm()/prompt() của trình duyệt. */
+.ask-box { width: min(440px, 100%); padding: 20px; gap: 8px; }
+.ask-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ask-msg { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.ask-box form { margin-top: 4px; }
+.ask-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@media (max-width: 479px) { .ask-actions { flex-direction: column-reverse; } .ask-actions button { width: 100%; } }
 .doc-text { white-space: pre-wrap; overflow: auto; margin: 0; font: 13px/1.5 ui-monospace, Consolas, monospace; }
 @media (max-width: 900px) {
   .split { grid-template-columns: 1fr; }
@@ -281,3 +288,6 @@ label.field > span { font-weight: 500; }
 .org-form { max-width: 520px; }
 .org-form textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
 .org-dl { max-width: 520px; }
+
+/* Biểu tượng nằm giữa dòng chữ (thay emoji 🏷 🚫 👥…): cỡ theo chữ, căn giữa dòng. */
+.ic-inl { display: inline-block; width: 1em; height: 1em; flex: none; vertical-align: -0.125em; }

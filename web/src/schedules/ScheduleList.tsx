@@ -1,7 +1,9 @@
+import { AlarmClock, Image as ImageIcon } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { ScheduleForm } from "./ScheduleForm";
 import { RUN_LABEL, STATUS_LABEL, type Schedule, type ScheduleRun, fmtDateTime, URGENCY_LABEL } from "./types";
+import { ask } from "../dialog";
 
 interface MemberSendRow {
   id: number;
@@ -38,8 +40,8 @@ export function ScheduleList({
       .catch(() => setPeople(null));
   };
 
-  const act = async (s: Schedule, path: string, opts: { method?: string; confirmText?: string } = {}) => {
-    if (opts.confirmText && !confirm(opts.confirmText)) return;
+  const act = async (s: Schedule, path: string, opts: { method?: string; question?: Parameters<typeof ask>[0] } = {}) => {
+    if (opts.question && !(await ask(opts.question))) return;
     setBusy(s.id);
     setError(null);
     try {
@@ -73,7 +75,7 @@ export function ScheduleList({
             <li key={s.id} className={`sched ${s.status}`}>
               <div className="row between">
                 <span className={`status-pill ${s.status}`}>{STATUS_LABEL[s.status]}</span>
-                {s.nextRunAt && s.status === "active" && <span className="small">⏰ {fmtDateTime(s.nextRunAt)}</span>}
+                {s.nextRunAt && s.status === "active" && <span className="small"><AlarmClock className="ic-inl" aria-label="Lần gửi tới" /> {fmtDateTime(s.nextRunAt)}</span>}
                 {s.nextRunAt && s.status === "paused" && <span className="small muted">Lượt kế: {fmtDateTime(s.nextRunAt)}</span>}
               </div>
               {s.title && <strong>{s.title}</strong>}
@@ -92,7 +94,7 @@ export function ScheduleList({
                   </>
                 ) : (
                   <>
-                    {s.images.length > 0 && <span className="muted">🖼 {s.images.length} ảnh · </span>}
+                    {s.images.length > 0 && <span className="muted"><ImageIcon className="ic-inl" aria-hidden /> {s.images.length} ảnh · </span>}
                     {s.text || <em className="muted">(chỉ có ảnh)</em>}
                   </>
                 )}
@@ -133,7 +135,7 @@ export function ScheduleList({
                     {s.members.pending > 0 && (
                       <button
                         className="link small danger"
-                        onClick={() => act(s, `/api/schedules/${s.id}/members/cancel`, { confirmText: `Dừng ${s.members!.pending} tin nhắn riêng còn chờ gửi?` })}
+                        onClick={() => act(s, `/api/schedules/${s.id}/members/cancel`, { question: { title: `Dừng ${s.members!.pending} tin nhắn riêng còn chờ gửi?`, message: "Tin đã gửi giữ nguyên, tin còn chờ sẽ không gửi nữa.", confirm: "Dừng gửi" } })}
                         disabled={busy === s.id}
                       >
                         Dừng gửi
@@ -176,9 +178,9 @@ export function ScheduleList({
                     className="link"
                     onClick={() =>
                       act(s, `/api/schedules/${s.id}/send-now`, {
-                        confirmText: s.targets.some((t) => t.threadType === "members")
-                          ? "Bắt đầu nhắn riêng từng thành viên ngay? Tin gửi giãn cách trong hàng chờ. Lịch hẹn vẫn giữ nguyên."
-                          : `Gửi ngay tới ${names.length} hội thoại? Lịch hẹn vẫn giữ nguyên.`,
+                        question: s.targets.some((t) => t.threadType === "members")
+                          ? { title: "Bắt đầu nhắn riêng từng thành viên ngay?", message: "Tin gửi giãn cách trong hàng chờ. Lịch hẹn vẫn giữ nguyên.", confirm: "Nhắn ngay" }
+                          : { title: `Gửi ngay tới ${names.length} hội thoại?`, message: "Lịch hẹn vẫn giữ nguyên.", confirm: "Gửi ngay" },
                       })
                     }
                     disabled={busy === s.id}
@@ -192,7 +194,7 @@ export function ScheduleList({
                 {(s.status === "active" || s.status === "paused") && (
                   <button
                     className="link danger"
-                    onClick={() => act(s, `/api/schedules/${s.id}/cancel`, { confirmText: "Huỷ lịch này? Lịch sẽ dừng hẳn nhưng vẫn giữ trong lịch sử." })}
+                    onClick={() => act(s, `/api/schedules/${s.id}/cancel`, { question: { title: "Huỷ lịch này?", message: "Lịch sẽ dừng hẳn nhưng vẫn giữ trong lịch sử.", confirm: "Huỷ lịch", cancel: "Giữ lịch" } })}
                     disabled={busy === s.id}
                   >
                     Huỷ
@@ -200,7 +202,7 @@ export function ScheduleList({
                 )}
                 <button
                   className="link danger"
-                  onClick={() => act(s, `/api/schedules/${s.id}`, { method: "DELETE", confirmText: "Xoá hẳn lịch này và lịch sử gửi của nó?" })}
+                  onClick={() => act(s, `/api/schedules/${s.id}`, { method: "DELETE", question: { title: "Xoá hẳn lịch này?", message: "Xoá luôn lịch sử gửi của nó. Không khôi phục được.", confirm: "Xoá lịch", danger: true } })}
                   disabled={busy === s.id}
                 >
                   Xoá

@@ -1,3 +1,5 @@
+import { ChevronDown, CircleAlert, CircleDot, Copy, Ellipsis, Eye, FileText, Plus, RotateCw, Sparkles, Tag, Trash2 } from "lucide-react";
+import { Popover } from "../ui";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { type Account, type CareSettings, type Profile, api, ApiError, readAsBase64 } from "../api";
 import {
@@ -11,6 +13,7 @@ import {
   fmtDay,
   identityLength,
 } from "../layers";
+import { ask } from "../dialog";
 
 const ACCEPT = ".txt,.md,.docx,.pdf";
 type Settings = Pick<Profile, "name" | "tag" | "sendMode" | "applies" | "priority">;
@@ -27,7 +30,9 @@ const toDraft = (p: Profile): Draft => ({
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 const todayVN = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** Trang Tính cách: nhiều hồ sơ, mỗi hồ sơ gắn một nhãn Zalo; hướng dẫn AI chia 4 tầng theo mức độ thay đổi. */
+type PTab = "settings" | "identity" | "knowledge" | "timely" | "care" | "safety";
+
+/** Trang Tính cách: chọn một tính cách, các tầng chia thẻ, chat thử luôn ở bên phải. Mỗi tính cách gắn một nhãn Zalo thật. */
 export function ProfilesPage({
   accounts,
   accountId,
@@ -43,7 +48,8 @@ export function ProfilesPage({
   /** Có = người xem dùng được Trợ lý: thay khung "Tối ưu với AI" bằng nút nhờ trợ lý sửa. */
   onAskAgent?: (text: string) => void;
 }) {
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [profiles, setProfiles] = useState<Profile[] | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [offTag, setOffTag] = useState("Không bot");
   const [labels, setLabels] = useState<string[]>([]);
   const [labelsConnected, setLabelsConnected] = useState(true);
@@ -52,13 +58,18 @@ export function ProfilesPage({
   const [copying, setCopying] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await api<{ profiles: Profile[]; offTag: string }>("/api/profiles");
-    setProfiles(r.profiles);
-    setOffTag(r.offTag);
-    setSelected((cur) => (cur === "new" || r.profiles.some((p) => p.id === cur) ? cur : (r.profiles[0]?.id ?? "new")));
+    setLoadError("");
+    try {
+      const r = await api<{ profiles: Profile[]; offTag: string }>("/api/profiles");
+      setProfiles(r.profiles);
+      setOffTag(r.offTag);
+      setSelected((cur) => (cur === "new" || r.profiles.some((p) => p.id === cur) ? cur : (r.profiles[0]?.id ?? null)));
+    } catch (err) {
+      setLoadError((err as Error).message);
+    }
   }, []);
   useEffect(() => {
-    load();
+    void load();
     api<{ labels: string[]; connected: boolean; details: { name: string; count: number }[] }>("/api/zalo/labels")
       .then((r) => {
         setLabels(r.labels);
@@ -68,42 +79,84 @@ export function ProfilesPage({
       .catch(() => setLabelsConnected(false));
   }, [load]);
 
-  const current = typeof selected === "number" ? profiles.find((p) => p.id === selected) : undefined;
-  const editorProps = { labels, labelCounts, labelsConnected, offTag, onNeedEngine, onAskAgent };
-
-  return (
-    <section className="profiles">
-      <aside className="profile-list card">
-        <div className="row between">
-          <strong>Tính cách</strong>
-          <button className="small-btn primary" onClick={() => setSelected("new")}>
-            + Thêm
+  if (loadError && !profiles)
+    return (
+      <div className="notice bad err-row" role="alert">
+        <CircleAlert size={16} aria-hidden="true" />
+        <span className="grow">Không tải được tính cách. App trên máy có thể đang khởi động lại.</span>
+        <button type="button" className="small-btn" onClick={() => void load()}>
+          <RotateCw size={14} aria-hidden="true" /> Thử lại
+        </button>
+      </div>
+    );
+  if (!profiles)
+    return (
+      <div className="pf-layout" aria-busy="true">
+        <div className="page-stack">
+          <div className="card sk-card"><span className="sk t" /><span className="sk s" /></div>
+          <div className="card sk-card"><span className="sk t" /><span className="sk" /><span className="sk" /><span className="sk s" /></div>
+        </div>
+        <div className="card sk-card"><span className="sk t" /><span className="sk" /><span className="sk s" /></div>
+      </div>
+    );
+  if (!profiles.length && selected !== "new")
+    return (
+      <div className="card empty-block">
+        <span className="ico-tile lg">
+          <Sparkles aria-hidden="true" />
+        </span>
+        <h3>Chưa có tính cách nào</h3>
+        <p className="muted">Mỗi tính cách gắn với một nhãn Zalo thật. Gắn nhãn đó cho khách nào, trên điện thoại hay ở Hộp thư, trợ lý trả lời họ bằng tính cách ấy.</p>
+        <div className="row">
+          <button type="button" className="primary" onClick={() => setSelected("new")}>
+            <Plus aria-hidden="true" /> Tạo tính cách đầu tiên
           </button>
         </div>
-        <p className="muted small">
-          Mỗi tính cách gắn với một <b>nhãn Zalo thật</b>. Gắn nhãn đó cho người/nhóm nào — trên điện thoại, máy tính hay ở Hộp thư —
-          trợ lý trả lời họ bằng tính cách ấy. Nhãn <b>{offTag}</b> tắt trợ lý.
-        </p>
-        <ul>
-          {profiles.map((p) => (
-            <li key={p.id}>
-              <button className={selected === p.id ? "profile-item active" : "profile-item"} onClick={() => setSelected(p.id)}>
-                <strong>{p.name}</strong>
-                <span className="small muted">
-                  {p.tag ? `🏷 ${p.tag}` : "Chưa gắn nhãn"} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <LayerLegend />
-        {accounts.length > 1 && profiles.length > 0 && (
-          <button className="link small" onClick={() => setCopying(true)}>
-            Sao chép sang tài khoản khác…
-          </button>
-        )}
-      </aside>
+      </div>
+    );
 
+  const current = typeof selected === "number" ? profiles.find((p) => p.id === selected) : undefined;
+  const picker = (
+    <Popover
+      wrapClassName="pop-wrap pf-picker-wrap"
+      trigger={({ toggle }) => (
+        <button type="button" className="ghost pf-picker" onClick={toggle} aria-haspopup="menu">
+          <Sparkles aria-hidden="true" />
+          <span>{current ? current.name : "Tính cách mới"}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          {profiles.map((p) => (
+            <button key={p.id} type="button" role="menuitem" className="menu-item pf-pick-item" aria-current={p.id === selected || undefined} onClick={() => (close(), setSelected(p.id))}>
+              <span>
+                <b>{p.name}</b>
+                <span className="small muted">
+                  {p.tag || "Chưa gắn nhãn"} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
+                </span>
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+    </Popover>
+  );
+  const editorProps = {
+    labels,
+    labelCounts,
+    labelsConnected,
+    offTag,
+    onNeedEngine,
+    onAskAgent,
+    picker,
+    onAdd: () => setSelected("new"),
+    onCopy: accounts.length > 1 && profiles.length > 0 ? () => setCopying(true) : undefined,
+  };
+
+  return (
+    <>
       {selected === "new" ? (
         <ProfileEditor key="new" {...editorProps} onSaved={(id) => load().then(() => setSelected(id))} />
       ) : current ? (
@@ -114,53 +167,26 @@ export function ProfilesPage({
           onSaved={() => load()}
           onDeleted={() => {
             setSelected(null);
-            load();
+            void load();
           }}
         />
-      ) : (
-        <p className="muted">Chọn hoặc thêm một tính cách.</p>
-      )}
-
+      ) : null}
       {copying && <CopyDialog profiles={profiles} accounts={accounts.filter((a) => a.id !== accountId)} onClose={() => setCopying(false)} />}
-    </section>
+    </>
   );
 }
 
-/** Chú thích 4 tầng ở cột trái. */
-function LayerLegend() {
+function Layer({ title, freq, intro, children, right }: { n: 0 | 1 | 2 | 3; title: string; freq: string; intro: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="legend small">
-      <strong>Hướng dẫn AI có 4 tầng</strong>
-      <span>
-        <i className="lay lay0">0</i> Luật an toàn — app giữ, không đổi
-      </span>
-      <span>
-        <i className="lay lay1">1</i> Danh tính — <b>ít đổi</b> (vài tháng)
-      </span>
-      <span>
-        <i className="lay lay2">2</i> Kiến thức — <b>thỉnh thoảng</b>
-      </span>
-      <span>
-        <i className="lay lay3">3</i> Thời điểm — <b>thường xuyên</b>
-      </span>
-    </div>
-  );
-}
-
-function Layer({ n, title, freq, intro, children, right }: { n: 0 | 1 | 2 | 3; title: string; freq: string; intro: string; children: ReactNode; right?: ReactNode }) {
-  return (
-    <div className={`card stack layer layer-${n}`}>
-      <div className="row between">
-        <div className="row">
-          <i className={`lay lay${n}`}>{n}</i>
-          <strong>{title}</strong>
-          <span className="freq">{freq}</span>
-        </div>
+    <section className="card stack layer" aria-label={title}>
+      <div className="sec-head">
+        <p className="muted small pf-intro">
+          {intro} <span className="pf-freq">{freq}.</span>
+        </p>
         {right}
       </div>
-      <p className="muted small">{intro}</p>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -174,6 +200,9 @@ function ProfileEditor({
   onDeleted,
   onNeedEngine,
   onAskAgent,
+  picker,
+  onAdd,
+  onCopy,
 }: {
   profile?: Profile;
   labels: string[];
@@ -184,6 +213,9 @@ function ProfileEditor({
   onDeleted?: () => void;
   onNeedEngine: () => void;
   onAskAgent?: (text: string) => void;
+  picker: ReactNode;
+  onAdd: () => void;
+  onCopy?: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(profile ? toDraft(profile) : EMPTY);
   const [saved, setSaved] = useState<Draft>(profile ? toDraft(profile) : EMPTY);
@@ -192,6 +224,7 @@ function ProfileEditor({
   const [side, setSide] = useState<"test" | "optimize">("test");
   const [preview, setPreview] = useState<{ system: string } | null>(null);
   const [frame, setFrame] = useState("");
+  const [tab, setTab] = useState<PTab>(profile ? "identity" : "settings");
   const promptFileRef = useRef<HTMLInputElement>(null);
   const dirty = !same(draft, saved);
   const set = (patch: Partial<Settings>) => {
@@ -223,7 +256,7 @@ function ProfileEditor({
   };
 
   const remove = async () => {
-    if (!profile || !confirm(`Xoá tính cách "${profile.name}" cùng tài liệu, hỏi đáp, ghi chú của nó?`)) return;
+    if (!profile || !(await ask({ title: `Xoá tính cách “${profile.name}”?`, message: "Xoá luôn tài liệu, hỏi đáp và ghi chú của nó. Không khôi phục được.", confirm: "Xoá tính cách", danger: true }))) return;
     await api(`/api/profiles/${profile.id}`, { method: "DELETE" });
     onDeleted?.();
   };
@@ -253,145 +286,235 @@ function ProfileEditor({
   };
 
   const tagCount = labelCounts[draft.tag.trim().toLocaleLowerCase("vi")] ?? 0;
+  const today = todayVN();
+  const expired = profile ? profile.notes.filter((n) => n.expiresOn && n.expiresOn < today).length : 0;
+  const tabs: [PTab, ReactNode][] = profile
+    ? [
+        ["settings", "Cài đặt"],
+        ["identity", "Danh tính"],
+        ["knowledge", `Kiến thức · ${profile.files.length} tài liệu`],
+        [
+          "timely",
+          <>
+            Thời điểm
+            {expired > 0 && (
+              <span className="badge" data-level="mid">
+                {expired} hết hạn
+              </span>
+            )}
+          </>,
+        ],
+        ["care", "Chăm sóc"],
+        ["safety", "Luật an toàn"],
+      ]
+    : [
+        ["settings", "Cài đặt"],
+        ["identity", "Danh tính"],
+      ];
+  const pickTab = (k: PTab) => {
+    setTab(k);
+    if (k === "safety") void loadFrame();
+  };
+  const savable = tab === "settings" || tab === "identity" || !profile;
 
   return (
-    <div className="split">
-      <div className="stack">
-        {/* ---------- Cài đặt ---------- */}
-        <div className="card stack">
-          <div className="row between">
-            <h2>{profile ? profile.name : "Tính cách mới"}</h2>
-            <div className="row">
-              {profile && (
-                <button className="small-btn" onClick={showPreview}>
-                  👁 Xem hướng dẫn AI nhận được
-                </button>
-              )}
-              {profile && (
-                <button className="link danger small" onClick={remove}>
-                  Xoá
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="grid-2">
-            <label>
-              Tên tính cách
-              <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="VD: Chăm sóc khách hàng" />
-            </label>
-            <TagPicker value={draft.tag} labels={labels.filter((l) => l !== offTag)} connected={labelsConnected} onChange={(tag) => set({ tag })} />
-            <label>
-              Áp dụng cho
-              <select value={draft.applies} onChange={(e) => set({ applies: e.target.value as Draft["applies"] })}>
-                <option value="both">Chat riêng và nhóm</option>
-                <option value="user">Chỉ chat riêng</option>
-                <option value="group">Chỉ nhóm</option>
-              </select>
-            </label>
-            <label>
-              Cách gửi
-              <select value={draft.sendMode} onChange={(e) => set({ sendMode: e.target.value as Draft["sendMode"] })}>
-                <option value="draft">Soạn nháp, chờ tôi duyệt</option>
-                <option value="auto">Tự gửi</option>
-              </select>
-            </label>
-            <label>
-              Ưu tiên <span className="muted small">(số nhỏ thắng khi một hội thoại có nhiều nhãn)</span>
-              <input type="number" min={1} max={999} value={draft.priority} onChange={(e) => set({ priority: Number(e.target.value) })} />
-            </label>
-          </div>
-          {draft.tag && tagCount > 0 && (
-            <div className={tagCount > 20 ? "notice warn small" : "muted small"}>
-              Nhãn "{draft.tag}" đang gắn cho <b>{tagCount}</b> hội thoại trong Zalo — trợ lý sẽ {draft.sendMode === "auto" ? "tự trả lời" : "soạn nháp cho"} tất cả họ
-              khi họ nhắn tới.{tagCount > 20 && ' Nên dùng một nhãn riêng cho trợ lý (VD "Bot CSKH") và gắn dần cho từng khách.'}
-            </div>
-          )}
-          {draft.tag && labelsConnected && !labels.some((l) => l.toLocaleLowerCase("vi") === draft.tag.trim().toLocaleLowerCase("vi")) && (
-            <div className="notice warn small">
-              Zalo chưa có nhãn "{draft.tag}". Nhãn sẽ được tạo trong Zalo ở lần đầu bạn gắn nó cho một hội thoại tại Hộp thư.
-            </div>
+    <div className="pf-layout">
+      <div className="pf-main">
+        <div className="pf-picker-row">
+          {picker}
+          <button type="button" className="small-btn" onClick={onAdd}>
+            <Plus aria-hidden="true" /> Thêm
+          </button>
+          {profile && (
+            <span className="push">
+              <button type="button" className="small-btn" onClick={showPreview}>
+                <Eye aria-hidden="true" /> Xem hướng dẫn AI nhận được
+              </button>
+              <Popover
+                align="end"
+                trigger={({ toggle }) => (
+                  <button type="button" className="icon-only ghost" aria-label="Thao tác khác" onClick={toggle}>
+                    <Ellipsis aria-hidden="true" />
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <>
+                    {onCopy && (
+                      <button type="button" role="menuitem" className="menu-item" onClick={() => (close(), onCopy())}>
+                        <Copy aria-hidden="true" /> Sao chép sang nick khác
+                      </button>
+                    )}
+                    {onCopy && <hr className="menu-sep" />}
+                    <button type="button" role="menuitem" className="menu-item danger" onClick={() => (close(), void remove())}>
+                      <Trash2 aria-hidden="true" /> Xoá tính cách
+                    </button>
+                  </>
+                )}
+              </Popover>
+            </span>
           )}
         </div>
 
-        {profile && <CareSettingsCard key={`care-${profile.id}`} profile={profile} tagCount={tagCount} />}
-
-        {/* ---------- Tầng 0 ---------- */}
         {profile && (
-          <details className="card layer layer-0" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && loadFrame()}>
-            <summary className="row">
-              <i className="lay lay0">0</i>
-              <strong>Luật an toàn</strong>
-              <span className="freq">Không đổi · app giữ</span>
-              <span className="muted small">— bấm để xem</span>
-            </summary>
-            <p className="muted small">
-              App luôn đặt các luật này lên đầu, cho mọi tính cách: không bịa giá, không xác nhận đã nhận tiền, không lộ thông tin khách khác, khi
-              nào chuyển người thật, khi nào im lặng. Bạn không cần (và không thể) viết lại — chỉ bổ sung ở tầng 1.
-            </p>
-            {frame ? <pre className="doc-text">{frame}</pre> : <p className="muted small">Đang tải…</p>}
-          </details>
+          <section className="card pf-sum">
+            <div>
+              <span className="k">Nhãn Zalo</span>
+              <span className="v">
+                {profile.tag ? (
+                  <span className="zalo-tag">
+                    <Tag aria-hidden="true" />
+                    {profile.tag}
+                  </span>
+                ) : (
+                  <span className="muted">Chưa gắn nhãn</span>
+                )}
+              </span>
+            </div>
+            <div>
+              <span className="k">Đang gắn cho</span>
+              <span className="v">{profile.tag ? `${(labelCounts[profile.tag.trim().toLocaleLowerCase("vi")] ?? 0).toLocaleString("vi-VN")} hội thoại` : "—"}</span>
+            </div>
+            <div>
+              <span className="k">Cách gửi</span>
+              <span className="v">{profile.sendMode === "auto" ? "Tự gửi" : "Soạn nháp, chờ duyệt"}</span>
+            </div>
+            <div>
+              <span className="k">Áp dụng cho</span>
+              <span className="v">{profile.applies === "both" ? "Chat riêng và nhóm" : profile.applies === "user" ? "Chỉ chat riêng" : "Chỉ nhóm"}</span>
+            </div>
+          </section>
         )}
 
-        {/* ---------- Tầng 1 ---------- */}
-        <Layer
-          n={1}
-          title="Danh tính & nguyên tắc"
-          freq="Ít đổi · vài tháng một lần"
-          intro="Những điều bền vững về trợ lý: là ai, mục tiêu, giọng, được và không được làm. Không ghi giá, khuyến mãi hay lịch ở đây — những thứ đó đổi thường xuyên, để ở tầng 2 và 3."
-          right={
-            <button className="link small" onClick={() => promptFileRef.current?.click()} disabled={busy !== ""}>
-              Nạp từ file…
+        <div className="utabs" role="tablist" aria-label="Phần của tính cách">
+          {tabs.map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pickTab(k)}>
+              {label}
             </button>
-          }
-        >
-          <input ref={promptFileRef} type="file" accept={ACCEPT} hidden onChange={(e) => (loadPromptFromFile(e.target.files?.[0]), (e.target.value = ""))} />
-          {IDENTITY_FIELDS.map((f) => (
-            <label key={f.key} className="field">
-              <span>
-                {f.title} <span className="muted small">— {f.hint}</span>
-              </span>
-              <textarea rows={f.rows} value={draft.identity[f.key]} placeholder={f.example} onChange={(e) => setField(f.key, e.target.value)} />
-            </label>
           ))}
-          <div className="row">
-            <button className="primary" onClick={save} disabled={(!dirty && !!profile) || busy !== ""}>
-              {profile ? "Lưu cài đặt và tầng 1" : "Tạo tính cách"}
-            </button>
-            {dirty && profile && (
+        </div>
+
+        {tab === "settings" && (
+          <section className="card stack">
+            <p className="muted small pf-intro">
+              Gắn nhãn này cho người hay nhóm nào (trên điện thoại, máy tính hay ở Hộp thư), trợ lý trả lời họ bằng tính cách này. Nhãn <b>{offTag}</b> tắt trợ lý.
+            </p>
+            <div className="grid-2">
+              <label>
+                Tên tính cách
+                <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="VD: Chăm sóc khách hàng" />
+              </label>
+              <TagPicker value={draft.tag} labels={labels.filter((l) => l !== offTag)} connected={labelsConnected} onChange={(tag) => set({ tag })} />
+              <label>
+                Áp dụng cho
+                <select value={draft.applies} onChange={(e) => set({ applies: e.target.value as Draft["applies"] })}>
+                  <option value="both">Chat riêng và nhóm</option>
+                  <option value="user">Chỉ chat riêng</option>
+                  <option value="group">Chỉ nhóm</option>
+                </select>
+              </label>
+              <label>
+                Cách gửi
+                <select value={draft.sendMode} onChange={(e) => set({ sendMode: e.target.value as Draft["sendMode"] })}>
+                  <option value="draft">Soạn nháp, chờ tôi duyệt</option>
+                  <option value="auto">Tự gửi</option>
+                </select>
+              </label>
+              <label>
+                Ưu tiên <span className="muted small">(số nhỏ thắng khi một hội thoại có nhiều nhãn)</span>
+                <input type="number" min={1} max={999} value={draft.priority} onChange={(e) => set({ priority: Number(e.target.value) })} />
+              </label>
+            </div>
+            {draft.tag && tagCount > 0 && (
+              <div className={tagCount > 20 ? "notice warn small" : "muted small"}>
+                Nhãn "{draft.tag}" đang gắn cho <b>{tagCount}</b> hội thoại trong Zalo, trợ lý sẽ {draft.sendMode === "auto" ? "tự trả lời" : "soạn nháp cho"} tất cả họ khi họ nhắn tới.
+                {tagCount > 20 && ' Nên dùng một nhãn riêng cho trợ lý (VD "Bot CSKH") và gắn dần cho từng khách.'}
+              </div>
+            )}
+            {draft.tag && labelsConnected && !labels.some((l) => l.toLocaleLowerCase("vi") === draft.tag.trim().toLocaleLowerCase("vi")) && (
+              <div className="notice warn small">Zalo chưa có nhãn "{draft.tag}". Nhãn sẽ được tạo trong Zalo ở lần đầu bạn gắn nó cho một hội thoại tại Hộp thư.</div>
+            )}
+          </section>
+        )}
+
+        {tab === "identity" && (
+          <Layer
+            n={1}
+            title="Danh tính"
+            freq="Ít đổi, vài tháng một lần"
+            intro="Điều bền vững về trợ lý: là ai, mục tiêu, giọng, được và không được làm. Không ghi giá hay khuyến mãi ở đây."
+            right={
+              <button type="button" className="link small" onClick={() => promptFileRef.current?.click()} disabled={busy !== ""}>
+                Nạp từ file…
+              </button>
+            }
+          >
+            <input ref={promptFileRef} type="file" accept={ACCEPT} hidden onChange={(e) => (loadPromptFromFile(e.target.files?.[0]), (e.target.value = ""))} />
+            <div className="pf-fields">
+              {IDENTITY_FIELDS.map((f) => (
+                <label key={f.key}>
+                  <span>
+                    {f.title} <span className="muted small">{f.hint}</span>
+                  </span>
+                  <textarea rows={f.rows} value={draft.identity[f.key]} placeholder={f.example} onChange={(e) => setField(f.key, e.target.value)} />
+                </label>
+              ))}
+            </div>
+          </Layer>
+        )}
+
+        {profile && tab === "knowledge" && <KnowledgeLayer profile={profile} onChanged={() => onSaved(profile.id)} />}
+        {profile && tab === "timely" && <TimelyLayer profile={profile} onChanged={() => onSaved(profile.id)} />}
+        {profile && tab === "care" && <CareSettingsCard key={`care-${profile.id}`} profile={profile} tagCount={tagCount} />}
+        {profile && tab === "safety" && (
+          <section className="card stack">
+            <p className="muted small pf-intro">
+              App luôn đặt các luật này lên đầu, cho mọi tính cách: không bịa giá, không xác nhận đã nhận tiền, không lộ thông tin khách khác, khi nào chuyển người thật, khi nào im lặng. Bạn không cần (và
+              không thể) viết lại, chỉ bổ sung ở thẻ Danh tính.
+            </p>
+            {frame ? <pre className="doc-text">{frame}</pre> : <p className="muted small">Đang tải…</p>}
+          </section>
+        )}
+
+        {savable && (
+          <div className="pf-savebar">
+            {!profile ? (
+              <span className="small muted">Điền tên và nhãn ở Cài đặt, danh tính ở thẻ bên cạnh, rồi bấm Tạo.</span>
+            ) : dirty ? (
               <>
-                <span className="muted small">Chưa lưu — khung chat thử bên cạnh đang dùng bản này</span>
-                <button className="link small" onClick={() => setDraft(saved)}>
+                <span className="small pf-dirty">
+                  <CircleDot aria-hidden="true" /> Chưa lưu, chat thử đang dùng bản này
+                </span>
+                <button type="button" className="link small" onClick={() => setDraft(saved)}>
                   Hoàn tác
                 </button>
               </>
+            ) : (
+              <span className="small muted">{message || "Đã lưu hết."}</span>
             )}
-            <span className="muted small push">{identityLength(draft.identity).toLocaleString("vi-VN")} ký tự</span>
+            <span className="push">
+              <span className="muted small">{identityLength(draft.identity).toLocaleString("vi-VN")} ký tự</span>
+              <button type="button" className="primary" onClick={save} disabled={(!dirty && !!profile) || busy !== ""}>
+                {busy === "save" ? "Đang lưu…" : profile ? "Lưu" : "Tạo tính cách"}
+              </button>
+            </span>
+            {message && dirty && <span className="small muted pf-msg">{message}</span>}
           </div>
-          {message && <p className="muted small">{message}</p>}
-        </Layer>
-
-        {profile ? (
-          <>
-            <KnowledgeLayer profile={profile} onChanged={() => onSaved(profile.id)} />
-            <TimelyLayer profile={profile} onChanged={() => onSaved(profile.id)} />
-          </>
-        ) : (
-          <p className="muted small">Tạo tính cách xong là thêm được tài liệu, hỏi đáp (tầng 2) và thông tin thời điểm (tầng 3).</p>
         )}
       </div>
 
-      <div className="split-side card">
+      <aside className="card pf-chat">
         {profile ? (
           <>
             {onAskAgent ? (
-              <div className="row between">
+              <div className="sec-head">
                 <strong>Thử làm khách</strong>
                 <button
                   type="button"
                   className="small-btn"
                   onClick={() => onAskAgent(`Em xem tính cách "${profile.name}" (mã ${profile.id}) giúp chị: còn thiếu gì, chỗ nào chưa ổn, đề xuất sửa theo từng tầng.`)}
                 >
-                  ✨ Nhờ trợ lý sửa
+                  <Sparkles aria-hidden="true" /> Nhờ trợ lý sửa
                 </button>
               </div>
             ) : (
@@ -400,10 +523,11 @@ function ProfileEditor({
                   Chat thử
                 </button>
                 <button className={side === "optimize" ? "active" : ""} onClick={() => setSide("optimize")}>
-                  ✨ Tối ưu với AI
+                  <Sparkles aria-hidden="true" /> Tối ưu với AI
                 </button>
               </div>
             )}
+            <p className="muted small">Chat thử dùng bản đang sửa, chưa cần lưu. Khách thật không thấy.</p>
             <div hidden={side !== "test"}>
               <TestChat profileId={profile.id} identity={draft.identity} onNeedEngine={onNeedEngine} />
             </div>
@@ -414,7 +538,8 @@ function ProfileEditor({
                 onApply={(identity) => {
                   setDraft((d) => ({ ...d, identity }));
                   setSide("test");
-                  setMessage("Đã áp dụng tầng 1 AI đề xuất. Chat thử bên cạnh rồi bấm Lưu nếu ưng.");
+                  setTab("identity");
+                  setMessage("Đã áp dụng phần danh tính AI đề xuất. Chat thử rồi bấm Lưu nếu ưng.");
                 }}
                 onAdded={() => onSaved(profile.id)}
                 onNeedEngine={onNeedEngine}
@@ -424,13 +549,11 @@ function ProfileEditor({
         ) : (
           <p className="muted small">Tạo tính cách xong là chat thử và tối ưu được ở đây.</p>
         )}
-      </div>
+      </aside>
 
       {preview && (
         <Modal title="Hướng dẫn AI nhận được (tầng 0 → 3)" onClose={() => setPreview(null)}>
-          <p className="muted small">
-            Đây là toàn bộ văn bản AI đọc trước mỗi câu trả lời trong chat riêng (tầng 1 lấy bản đang soạn). Phía sau là lịch sử hội thoại với khách.
-          </p>
+          <p className="muted small">Đây là toàn bộ văn bản AI đọc trước mỗi câu trả lời trong chat riêng (danh tính lấy bản đang soạn). Phía sau là lịch sử hội thoại với khách.</p>
           <pre className="doc-text">{preview.system}</pre>
         </Modal>
       )}
@@ -509,7 +632,8 @@ function KnowledgeLayer({ profile, onChanged }: { profile: Profile; onChanged: (
         <ul className="files">
           {profile.files.map((f) => (
             <li key={f.id}>
-              <span className="file-name">📄 {f.name}</span>
+              <FileText className="ic-inl" aria-hidden />
+              <span className="file-name">{f.name}</span>
               <span className="muted small">
                 {f.chars.toLocaleString("vi-VN")} ký tự · cập nhật {fmtDate(f.created_at)}
               </span>
@@ -519,7 +643,7 @@ function KnowledgeLayer({ profile, onChanged }: { profile: Profile; onChanged: (
               <button
                 className="link danger"
                 onClick={async () => {
-                  if (!confirm(`Xoá tài liệu "${f.name}"?`)) return;
+                  if (!(await ask({ title: `Xoá tài liệu “${f.name}”?`, message: "Trợ lý sẽ không dùng tài liệu này để trả lời nữa.", confirm: "Xoá tài liệu", danger: true }))) return;
                   await api(`/api/profile-files/${f.id}`, { method: "DELETE" });
                   onChanged();
                 }}
@@ -722,7 +846,7 @@ function TimelyLayer({ profile, onChanged }: { profile: Profile; onChanged: () =
       n={3}
       title="Thông tin thời điểm"
       freq="Thường xuyên · hằng tuần, hằng ngày"
-      intro="Khuyến mãi đang chạy, lịch khai giảng, số chỗ còn, lịch nghỉ… Mỗi dòng nên có ngày hết hạn: hết hạn là tự rời khỏi hướng dẫn, chuông 🔔 nhắc trước 2 ngày. Thông tin ở đây được ưu tiên hơn tài liệu tầng 2."
+      intro="Khuyến mãi đang chạy, lịch khai giảng, số chỗ còn, lịch nghỉ… Mỗi dòng nên có ngày hết hạn: hết hạn là tự rời khỏi hướng dẫn, chuông nhắc trước 2 ngày. Thông tin ở đây được ưu tiên hơn tài liệu tầng 2."
       right={
         <span className={stale ? "freq warn" : "muted small"}>
           {lastUpdate ? `Cập nhật ${daysAgo(lastUpdate) === 0 ? "hôm nay" : `${daysAgo(lastUpdate)} ngày trước`}` : "Chưa có"}
@@ -1002,7 +1126,7 @@ function CopyDialog({ profiles, accounts, onClose }: { profiles: Profile[]; acco
         {profiles.map((p) => (
           <label key={p.id} className="check">
             <input type="checkbox" checked={ids.includes(p.id)} onChange={(e) => setIds((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} />
-            {p.name} {p.tag && <span className="muted small">🏷 {p.tag}</span>}
+            {p.name} {p.tag && <span className="muted small"><Tag className="ic-inl" aria-hidden /> {p.tag}</span>}
           </label>
         ))}
       </div>
@@ -1055,7 +1179,7 @@ function TagPicker({ value, labels, connected, onChange }: { value: string; labe
           <option value="">— Chọn nhãn trong Zalo —</option>
           {labels.map((l) => (
             <option key={l} value={l}>
-              🏷 {l}
+              <Tag className="ic-inl" aria-hidden /> {l}
             </option>
           ))}
           <option value="__new">+ Tạo nhãn mới…</option>

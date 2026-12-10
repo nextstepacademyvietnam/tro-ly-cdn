@@ -1,20 +1,22 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Ban,
+  CalendarClock,
   Check,
   CheckCheck,
-  FileText,
   ChevronDown,
   Clock,
+  FileText,
   Hand,
+  HeartHandshake,
   Info,
   ListFilter,
-  HeartHandshake,
-  CalendarClock,
   PencilLine,
   Search,
   Sparkles,
   Tag,
+  TriangleAlert,
   UserRound,
   WifiOff,
   X,
@@ -26,7 +28,7 @@ import { CrmSection } from "../crm/CrmSection";
 import { type LeadLevel, LEVEL_LABEL, LEVEL_ORDER, LeadBadge, LeadSection } from "../lead/Lead";
 import { CareList } from "./CarePage";
 import { ScheduleSidebar } from "../schedules/SchedulePanels";
-import { Avatar, Popover, fullDate, shortTime, timeAndDay, waitLevel, waitText } from "../ui";
+import { Avatar, Popover, fullDate, shortTime, shortcutAllowed, timeAndDay, waitLevel, waitText } from "../ui";
 
 interface Conversation {
   thread_id: string;
@@ -125,7 +127,7 @@ function TaskBadge({ c, now }: { c: Conversation; now: number }) {
   if (c.waitingReplySince > 0) {
     const waited = now - c.waitingReplySince;
     return (
-      <span className="badge" data-level={waitLevel(waited) || "mid"}>
+      <span className="badge" data-level={waitLevel(waited) || undefined}>
         <Clock aria-hidden />
         Khách chờ · {waitText(waited)}
       </span>
@@ -136,14 +138,13 @@ function TaskBadge({ c, now }: { c: Conversation; now: number }) {
 
 function TagBadge({ bot, profiles, offTag }: { bot: BotState; profiles: Profile[]; offTag: string }) {
   if (bot.kind === "none") return null;
-  if (bot.kind === "off") return <span className="badge tag" title="Nhãn Zalo tắt bot"><span className="bt">🚫 {offTag}</span></span>;
+  if (bot.kind === "off") return <span className="badge tag" title="Nhãn Zalo tắt bot"><Ban aria-hidden /><span className="bt">{offTag}</span></span>;
   const p = profiles.find((x) => x.id === bot.profileId);
   return (
     <span className="badge tag" title={bot.conflict.length ? `Còn nhãn: ${bot.conflict.join(", ")} — nên gỡ bớt` : `Tính cách: ${bot.name}`}>
-      <span className="bt">
-        🏷 {p?.tag || bot.name}
-        {bot.conflict.length > 0 && " ⚠"}
-      </span>
+      <Tag aria-hidden />
+      <span className="bt">{p?.tag || bot.name}</span>
+      {bot.conflict.length > 0 && <TriangleAlert aria-label="Còn nhãn trùng" />}
     </span>
   );
 }
@@ -231,6 +232,30 @@ export function InboxPage({
     if (mode === "care") return;
     if (!shown && visible.length && window.matchMedia("(min-width: 1024px)").matches) setSelected(visible[0]!.thread_id);
   }, [selected, visible, mode]);
+
+  // Phím tắt Hộp thư: J / K chuyển hội thoại dưới / trên, "/" tới ô tìm.
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (mode === "care") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || !shortcutAllowed(e)) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        return;
+      }
+      const step = e.key === "j" || e.key === "J" ? 1 : e.key === "k" || e.key === "K" ? -1 : 0;
+      if (!step || !visible.length) return;
+      e.preventDefault();
+      const i = visible.findIndex((c) => c.thread_id === selected);
+      const next = visible[Math.min(visible.length - 1, Math.max(0, i < 0 ? 0 : i + step))]!;
+      setSelected(next.thread_id);
+      setInfoOpen(false);
+      document.querySelector(`.ib-row[data-thread="${CSS.escape(next.thread_id)}"]`)?.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, visible, selected]);
 
   const toggle = (id: string) =>
     setChecked((s) => {
@@ -339,6 +364,7 @@ export function InboxPage({
       <li
         key={c.thread_id}
         className="ib-row"
+        data-thread={c.thread_id}
         aria-current={c.thread_id === selected ? "true" : undefined}
         onClick={() => {
           setSelected(c.thread_id);
@@ -386,7 +412,7 @@ export function InboxPage({
           <div className="ib-search-row">
             <label className="ib-search">
               <Search aria-hidden />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm tên khách, nhóm" aria-label="Tìm hội thoại" />
+              <input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Tìm tên khách, nhóm" aria-label="Tìm hội thoại" aria-keyshortcuts="/" />
             </label>
             <Popover
               align="end"
@@ -453,9 +479,9 @@ export function InboxPage({
                   {(
                     [
                       ["all", "Mọi nhãn"],
-                      ...profiles.map((p) => [p.id, `🏷 ${p.tag || "(chưa đặt nhãn)"} — ${p.name}`] as const),
+                      ...profiles.map((p) => [p.id, <><Tag className="ic-inl" aria-hidden /> {p.tag || "(chưa đặt nhãn)"} — {p.name}</>] as const),
                       ["none", "Chưa gắn nhãn"],
-                      ["off", `🚫 ${offTag}`],
+                      ["off", <><Ban className="ic-inl" aria-hidden /> {offTag}</>],
                     ] as const
                   ).map(([v, label]) => (
                     <button
@@ -625,7 +651,7 @@ function LabelMenu({
   const currentText = !bot
     ? label
     : bot.kind === "off"
-      ? `🚫 ${offTag}`
+      ? <><Ban className="ic-inl" aria-hidden /> {offTag}</>
       : bot.kind === "profile"
         ? `${profiles.find((p) => p.id === bot.profileId)?.tag || bot.name} — ${bot.name}`
         : "Chưa gắn (trợ lý im)";
@@ -650,7 +676,7 @@ function LabelMenu({
             {profiles.map((p) => (
               <button key={p.id} type="button" className="menu-item" disabled={!p.tag} onClick={() => pick(p.id)}>
                 <span className="menu-text">
-                  <span>🏷 {p.tag || "(chưa đặt nhãn)"}</span>
+                  <span><Tag className="ic-inl" aria-hidden /> {p.tag || "(chưa đặt nhãn)"}</span>
                   <span className="menu-sub">
                     {p.name} · {p.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}
                   </span>
@@ -659,7 +685,7 @@ function LabelMenu({
             ))}
             <button type="button" className="menu-item" onClick={() => pick("off")}>
               <span className="menu-text">
-                <span>🚫 {offTag}</span>
+                <span><Ban className="ic-inl" aria-hidden /> {offTag}</span>
                 <span className="menu-sub">Trợ lý không trả lời hội thoại này</span>
               </span>
             </button>
@@ -739,9 +765,9 @@ function Thread({
   const profile = bot.kind === "profile" ? profiles.find((p) => p.id === bot.profileId) : undefined;
   const sub =
     bot.kind === "profile"
-      ? `🏷 ${profile?.tag || bot.name} · ${bot.name} · ${profile?.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}`
+      ? <><Tag className="ic-inl" aria-hidden /> {profile?.tag || bot.name} · {bot.name} · {profile?.sendMode === "auto" ? "Tự gửi" : "Soạn nháp"}</>
       : bot.kind === "off"
-        ? `🚫 ${offTag} · trợ lý không trả lời`
+        ? <><Ban className="ic-inl" aria-hidden /> {offTag} · trợ lý không trả lời</>
         : "Chưa gắn nhãn · trợ lý im";
   const callAs = conversation.thread_type === "user" ? ` · gọi là ${CALL[conversation.gender] ?? "bạn"}` : "";
 
@@ -908,7 +934,7 @@ function WaitingCard({
       <div className="task-head">
         <Clock aria-hidden />
         Khách đang chờ trả lời ·{" "}
-        <span className="badge" data-level={waitLevel(waited) || "mid"}>
+        <span className="badge" data-level={waitLevel(waited) || undefined}>
           chờ {waitText(waited)}
         </span>
       </div>
@@ -917,7 +943,7 @@ function WaitingCard({
           `Trợ lý ${bot.name} chưa trả lời tin này (AI lỗi, hoặc thấy nên để bạn). Nhờ trợ lý soạn lại, hoặc bạn tự trả lời bên dưới.`
         ) : sug ? (
           <>
-            Trợ lý gợi ý gắn nhãn <b>🏷 {sug.tag}</b> ({sug.name})
+            Trợ lý gợi ý gắn nhãn <b><Tag className="ic-inl" aria-hidden /> {sug.tag}</b> ({sug.name})
             {conversation.suggestion!.reason ? `: ${conversation.suggestion!.reason}` : ""}. Gắn rồi thì trợ lý lo luôn các tin sau.
           </>
         ) : (
@@ -932,7 +958,7 @@ function WaitingCard({
         ) : sug ? (
           <>
             <button type="button" className="primary" disabled={!!busy} onClick={() => labelAndDraft(sug.id)}>
-              {busy === "label" ? "Đang gắn nhãn, soạn…" : `Gắn 🏷 ${sug.tag} và soạn`}
+              {busy === "label" ? "Đang gắn nhãn, soạn…" : <>Gắn <Tag className="ic-inl" aria-hidden /> {sug.tag} và soạn</>}
             </button>
             <button type="button" disabled={!!busy} onClick={() => draft(sug.id)}>
               {busy === "draft" ? "Đang soạn…" : "Chỉ soạn lần này"}
@@ -962,7 +988,7 @@ function WaitingCard({
                   >
                     <span className="menu-text">
                       <span>{p.name}</span>
-                      <span className="menu-sub">Chỉ soạn nháp lần này, chưa gắn nhãn 🏷 {p.tag}</span>
+                      <span className="menu-sub">Chỉ soạn nháp lần này, chưa gắn nhãn <Tag className="ic-inl" aria-hidden /> {p.tag}</span>
                     </span>
                   </button>
                 ))}
@@ -1002,7 +1028,7 @@ function LabelSuggestion({
       <div className="sug-head">
         <Sparkles aria-hidden />
         <span>
-          Gợi ý: <b>🏷 {p.tag}</b> ({p.name})
+          Gợi ý: <b><Tag className="ic-inl" aria-hidden /> {p.tag}</b> ({p.name})
         </span>
       </div>
       {sug.reason && <p className="info-hint">{sug.reason}</p>}
@@ -1066,7 +1092,6 @@ function DraftList({ threadId, canSend, now, onSent, pollKey }: { threadId: stri
     load();
   }, [pollKey, load]);
 
-  if (!drafts.length) return null;
   const act = async (d: Draft, kind: "send" | "discard") => {
     setBusy(d.id);
     setError("");
@@ -1080,9 +1105,34 @@ function DraftList({ threadId, canSend, now, onSent, pollKey }: { threadId: stri
       setBusy(null);
     }
   };
+  // Phím tắt nháp: Ctrl+Enter gửi nháp đầu (cả khi đang sửa trong ô nháp), E tới ô sửa nháp đầu.
+  // Gửi tin cho khách cần hai phím cùng lúc, tránh lỡ tay.
+  const firstBox = useRef<HTMLTextAreaElement>(null);
+  const actRef = useRef(act);
+  actRef.current = act;
+  const first = drafts[0];
+  useEffect(() => {
+    if (!first) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector(".modal")) return;
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        const inOtherField = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target !== firstBox.current;
+        if (inOtherField || !canSend || busy !== null) return;
+        e.preventDefault();
+        void actRef.current(first, "send");
+      } else if ((e.key === "e" || e.key === "E") && !e.ctrlKey && shortcutAllowed(e)) {
+        e.preventDefault();
+        firstBox.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [first, canSend, busy]);
+
+  if (!drafts.length) return null;
   return (
     <>
-      {drafts.map((d) => {
+      {drafts.map((d, i) => {
         const waited = now - d.createdAt;
         const level = waitLevel(waited);
         return (
@@ -1098,7 +1148,14 @@ function DraftList({ threadId, canSend, now, onSent, pollKey }: { threadId: stri
               </span>
               {d.handoff && <span className="push">AI đề nghị chuyển cho bạn</span>}
             </div>
-            <textarea rows={3} value={edits[d.id] ?? d.text} onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))} aria-label="Nội dung nháp" />
+            <textarea
+              ref={i === 0 ? firstBox : undefined}
+              rows={3}
+              value={edits[d.id] ?? d.text}
+              onChange={(e) => setEdits((m) => ({ ...m, [d.id]: e.target.value }))}
+              aria-label="Nội dung nháp"
+              aria-keyshortcuts={i === 0 ? "E" : undefined}
+            />
             <div className="task-actions">
               <button type="button" className="primary" disabled={!canSend || busy === d.id} onClick={() => act(d, "send")}>
                 {busy === d.id ? "Đang gửi…" : "Gửi"}
@@ -1107,6 +1164,11 @@ function DraftList({ threadId, canSend, now, onSent, pollKey }: { threadId: stri
                 Bỏ nháp
               </button>
               {!canSend && <span className="muted small">Zalo chưa kết nối</span>}
+              {canSend && i === 0 && (
+                <span className="muted small kbd-hint">
+                  <kbd>Ctrl</kbd> + <kbd>Enter</kbd> gửi · <kbd>E</kbd> sửa
+                </span>
+              )}
             </div>
           </div>
         );

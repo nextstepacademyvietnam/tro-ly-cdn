@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Plus, Search, Send, Trash2, X } from "lucide-react";
 import { api } from "../api";
+import { ask } from "../dialog";
 
 interface Admin {
   userId: string;
@@ -86,7 +87,7 @@ function AdminsCard({ v, onChange }: { v: View; onChange: (v: View) => void }) {
     }
   };
   const remove = async (a: Admin) => {
-    if (!confirm(`Bỏ quyền admin của ${a.name || "người này"}?`)) return;
+    if (!(await ask({ title: `Bỏ quyền admin của ${a.name || "người này"}?`, message: "Người này sẽ không ra lệnh cho trợ lý qua Zalo được nữa.", confirm: "Bỏ quyền admin" }))) return;
     onChange(await api<View>(`/api/admin-zalo/admins/${encodeURIComponent(a.userId)}`, { method: "DELETE" }));
   };
 
@@ -183,7 +184,7 @@ function ReportsCard({ v, onChange }: { v: View; onChange: (v: View) => void }) 
         const x = await api<{ sent: number }>(`/api/admin-zalo/reports/${r.id}/send`, { body: {} });
         setMsg(`Đã gửi "${r.name}" tới ${x.sent} người nhận.`);
       } else if (kind === "toggle") onChange(await api<View>(`/api/admin-zalo/reports/${r.id}`, { method: "PUT", body: { enabled: !r.enabled } }));
-      else if (confirm(`Xoá báo cáo "${r.name}"?`)) onChange(await api<View>(`/api/admin-zalo/reports/${r.id}`, { method: "DELETE" }));
+      else if (await ask({ title: `Xoá báo cáo “${r.name}”?`, message: "Báo cáo sẽ ngừng gửi và không khôi phục được.", confirm: "Xoá báo cáo", danger: true })) onChange(await api<View>(`/api/admin-zalo/reports/${r.id}`, { method: "DELETE" }));
     } catch (err) {
       setError((err as Error).message);
     }

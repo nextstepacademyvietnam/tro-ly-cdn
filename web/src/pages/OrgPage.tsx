@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Building2, RefreshCw } from "lucide-react";
 import { type Account, api } from "../api";
 import { timeAndDay } from "../ui";
+import { ask } from "../dialog";
 
 interface OrgStatus {
   connected: boolean;
@@ -37,7 +38,7 @@ function SharedNicks() {
   }, []);
   const toggle = async (a: Account) => {
     const on = !shared.includes(a.id);
-    if (on && !confirm(`Đưa nick "${a.name}" vào công ty? Chủ công ty và quản lý sẽ đọc được hội thoại của nick này và giao được cho nhân viên khác dùng.`)) return;
+    if (on && !(await ask({ title: `Đưa nick “${a.name}” vào công ty?`, message: "Chủ công ty và quản lý sẽ đọc được hội thoại của nick này và giao được cho nhân viên khác dùng.", confirm: "Đưa vào công ty" }))) return;
     setError("");
     try {
       setShared((await api<{ shared: number[] }>(`/api/org/shared/${a.id}`, { method: "PUT", body: { on } })).shared);
@@ -176,7 +177,7 @@ export function OrgPage() {
                 type="button"
                 className="link small danger"
                 disabled={busy}
-                onClick={() => confirm("Ngắt kết nối với công ty? App trên máy quay về bản cá nhân, dữ liệu trên máy giữ nguyên.") && run(() => api<OrgStatus>("/api/org/disconnect", { method: "POST" }))()}
+                onClick={async () => (await ask({ title: "Ngắt kết nối với công ty?", message: "App trên máy quay về bản cá nhân, dữ liệu trên máy giữ nguyên.", confirm: "Ngắt kết nối" })) && run(() => api<OrgStatus>("/api/org/disconnect", { method: "POST" }))()}
               >
                 Ngắt kết nối
               </button>

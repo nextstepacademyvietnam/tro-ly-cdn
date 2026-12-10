@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { HeartHandshake, Lock } from "lucide-react";
+import {
+  HeartHandshake,
+  Lock,
+  Tag,
+} from "lucide-react";
 import { type CarePlan, api } from "../api";
 import { STATUS_LABEL, careDay } from "../care/CareSection";
 import { Avatar } from "../ui";
@@ -96,7 +100,7 @@ export function CareList({ selected, onOpen }: { selected: string | null; onOpen
                     {p.stage && <span className="badge task">{p.stage}</span>}
                     {p.status === "active" && <span className="badge tag">mỗi {p.everyDays} ngày</span>}
                     {p.careCount > 0 && <span className="badge tag">đã chăm sóc {p.careCount} lần</span>}
-                    {p.profileName && <span className="badge tag">🏷 {p.profileName}</span>}
+                    {p.profileName && <span className="badge tag"><Tag aria-hidden /> {p.profileName}</span>}
                   </div>
                 </div>
               </li>

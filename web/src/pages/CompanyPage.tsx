@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, RefreshCw, Trash2 } from "lucide-react";
 import { type Level, LEVEL_LABEL, api } from "../api";
 import { fullDate, timeAndDay } from "../ui";
+import { ask } from "../dialog";
 
 /**
  * Mục Công ty (chủ công ty, quản lý): thay trang quản lý trên web. Giao nick Zalo cho nhân viên, mời người mới,
@@ -267,8 +268,8 @@ function NickCard({ c, nick, byId, busy, act }: { c: Company; nick: Company["nic
                           aria-label={`Gỡ ${who(m)} khỏi nick ${nick.name}`}
                           title="Gỡ khỏi nick"
                           disabled={busy}
-                          onClick={() =>
-                            confirm(`Gỡ ${who(m)} khỏi nick ${nick.name}?`) &&
+                          onClick={async () =>
+                            (await ask({ title: `Gỡ ${who(m)} khỏi nick ${nick.name}?`, message: "Người này không thấy nick này nữa. Giao lại được bất cứ lúc nào.", confirm: "Gỡ khỏi nick" })) &&
                             act(() => api("/api/company/grants", { method: "DELETE", body: { accountId: nick.id, userId: g.user_id } }), "Đã gỡ.")
                           }
                         >
@@ -388,7 +389,7 @@ function MemberTab({ c, busy, act }: { c: Company; busy: boolean; act: Act }) {
                       type="button"
                       className="link small danger"
                       disabled={busy}
-                      onClick={() => confirm("Thu hồi mã này? Người chưa dùng mã sẽ không vào được nữa.") && act(() => api(`/api/company/invites/${encodeURIComponent(i.code)}`, { method: "DELETE" }), "Đã thu hồi mã.")}
+                      onClick={async () => (await ask({ title: "Thu hồi mã mời này?", message: "Người chưa dùng mã sẽ không vào được nữa.", confirm: "Thu hồi mã" })) && act(() => api(`/api/company/invites/${encodeURIComponent(i.code)}`, { method: "DELETE" }), "Đã thu hồi mã.")}
                     >
                       Thu hồi
                     </button>
@@ -445,8 +446,8 @@ function MemberTab({ c, busy, act }: { c: Company; busy: boolean; act: Act }) {
                             type="button"
                             className="link small"
                             disabled={busy}
-                            onClick={() =>
-                              confirm(`Chuyển quyền chủ công ty cho ${who(m)}? Bạn sẽ thành Quản lý và không tự lấy lại được.`) &&
+                            onClick={async () =>
+                              (await ask({ title: `Chuyển quyền chủ công ty cho ${who(m)}?`, message: "Bạn sẽ thành Quản lý và không tự lấy lại được.", confirm: "Chuyển quyền chủ", danger: true })) &&
                               act(() => api(`/api/company/members/${m.user_id}/transfer-owner`, { method: "POST" }), "Đã chuyển quyền chủ công ty.")
                             }
                           >
@@ -470,8 +471,8 @@ function MemberTab({ c, busy, act }: { c: Company; busy: boolean; act: Act }) {
                             type="button"
                             className="link small danger"
                             disabled={busy}
-                            onClick={() =>
-                              confirm(`Gỡ ${who(m)} khỏi công ty? Người này mất mọi nick được giao. Dữ liệu trên các máy giữ nguyên.`) &&
+                            onClick={async () =>
+                              (await ask({ title: `Gỡ ${who(m)} khỏi công ty?`, message: "Người này mất mọi nick được giao. Dữ liệu trên các máy giữ nguyên.", confirm: "Gỡ khỏi công ty", danger: true })) &&
                               act(() => api(`/api/company/members/${m.user_id}`, { method: "DELETE" }), "Đã gỡ khỏi công ty.")
                             }
                           >
@@ -495,16 +496,15 @@ function MemberTab({ c, busy, act }: { c: Company; busy: boolean; act: Act }) {
 function DeviceTab({ c, byId, busy, act }: { c: Company; byId: Map<string, Member>; busy: boolean; act: Act }) {
   // Gỡ được: máy đã tắt (máy đang chạy gỡ đi sẽ tự hiện lại), không phải máy đang dùng; chủ máy hoặc chủ / quản lý công ty.
   const canRemove = (d: Company["devices"][number]) => d.id !== c.thisDevice && !online(d.last_seen) && (c.me.manager || d.user_id === c.me.userId);
-  const remove = (d: Company["devices"][number]) => {
+  const remove = async (d: Company["devices"][number]) => {
     const shared = c.nicks.filter((n) => n.device_id === d.id);
-    const lost = shared.length
-      ? `
-
-Nick thuộc công ty trên máy này sẽ biến khỏi mục Công ty cùng quyền đã giao: ${shared.map((n) => n.name).join(", ")}.`
-      : "";
-    if (!confirm(`Gỡ máy ${d.name || "không tên"} (v${d.app_version}, của ${who(byId.get(d.user_id))}) khỏi công ty?${lost}
-
-Dữ liệu trên chính máy đó không bị xoá. Nếu máy đó bật app lại, nó sẽ tự hiện lại.`)) return;
+    const lost = shared.length ? ` Nick thuộc công ty trên máy này sẽ biến khỏi mục Công ty cùng quyền đã giao: ${shared.map((n) => n.name).join(", ")}.` : "";
+    const ok = await ask({
+      title: `Gỡ máy ${d.name || "không tên"} (v${d.app_version}, của ${who(byId.get(d.user_id))}) khỏi công ty?`,
+      message: `Dữ liệu trên chính máy đó không bị xoá. Nếu máy đó bật app lại, nó sẽ tự hiện lại.${lost}`,
+      confirm: "Gỡ máy",
+    });
+    if (!ok) return;
     void act(() => api(`/api/company/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" }), "Đã gỡ máy.");
   };
   const on = c.devices.filter((d) => online(d.last_seen)).length;

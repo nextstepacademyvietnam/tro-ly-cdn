@@ -47,6 +47,7 @@ import { type SendFilter, SendPage } from "./pages/TasksPage";
 import { COMPANY_TABS, type CompanyTab, CompanyPage } from "./pages/CompanyPage";
 import "./mkt.css";
 import "./care.css";
+import { DialogHost, askText } from "./dialog";
 
 type Status = {
   hasAdmin: boolean;
@@ -228,7 +229,7 @@ export function App() {
     setTheme(next);
   };
   const addAccount = async () => {
-    const name = prompt("Tên tài khoản mới (VD: Nick CSKH):", "");
+    const name = await askText({ title: "Thêm tài khoản Zalo", label: "Tên tài khoản", placeholder: "VD: Nick CSKH", confirm: "Thêm và quét mã QR", allowEmpty: true });
     if (name === null) return;
     const r = await api<{ account: Account }>("/api/accounts", { body: { name } });
     chooseAccount(r.account.id);
@@ -411,6 +412,7 @@ export function App() {
           </div>
         </header>
         <UpdateBanner status={update.status} onOpen={() => setUpdateOpen(true)} onChanged={() => void update.load()} />
+        <DialogHost />
         {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} version={update.status?.current ?? status.version ?? ""} page={TITLES[page]} />}
         {updateOpen && update.status && (
           <UpdateDialog status={update.status} restarting={update.restarting} onClose={() => setUpdateOpen(false)} onStatus={update.setStatus} />
