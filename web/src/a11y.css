@@ -1,0 +1,75 @@
+/* Dễ dùng cho mọi người: vòng focus khi dùng bàn phím, viền chỗ gõ đủ đậm, vùng chạm 44px trên
+   màn cảm ứng. File nạp CUỐI CÙNG (main.tsx) để thắng các luật cùng độ ưu tiên ở file khác. */
+
+/* ---- 1. Vòng focus (WCAG 2.4.7) ----
+   Chỉ hiện khi dùng bàn phím (:focus-visible); bấm chuột vẫn không có vòng, giữ vẻ Soft.
+   Các luật "outline: none" cũ (styles.css, groups.css) chỉ còn tác dụng với focus bằng chuột. */
+:focus-visible,
+button:focus-visible,
+li:focus-visible,
+[role="tab"]:focus-visible,
+[role="menu"]:focus-visible,
+.btn-outline:focus-visible,
+.grp-table tbody tr:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+/* Ô nhập đã có viền nhấn + ring riêng khi focus (styles.css), không vẽ thêm vòng thứ hai. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea):focus-visible {
+  outline: none;
+}
+/* Dòng nằm sát mép vùng cuộn: vẽ vòng vào trong, không bị cắt. */
+.nav-item:focus-visible,
+.ib-row:focus-visible,
+[role="tab"]:focus-visible,
+.grp-table tbody tr:focus-visible,
+li:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---- 2. Viền chỗ gõ / chỗ bật đạt 3:1 (WCAG 1.4.11) ---- */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  border-color: var(--control-border);
+}
+.grp-check { border-color: var(--control-border); }
+.switch { background: var(--control-border); }
+.switch:hover:not(:disabled) { background: color-mix(in srgb, var(--control-border) 80%, var(--foreground)); }
+
+/* ---- 3. Vùng chạm 44px trên màn cảm ứng ----
+   Theo loại con trỏ, không theo bề ngang: máy tính bảng và điện thoại xoay ngang cũng được.
+   Nút nhỏ nằm trong chip / ảnh / danh sách tài liệu giữ nguyên hình, chỉ nới vùng chạm vô hình. */
+@media (pointer: coarse) {
+  button:not(:is(.link, .switch, .file-chip *, .bot-files *, .bot-items *, .grp-thumb *)),
+  [role="tab"],
+  select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+    min-height: 44px;
+  }
+  .icon-only:not(:is(.file-chip *, .bot-files *, .bot-items *)) {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .switch,
+  button.link,
+  .file-chip .icon-only,
+  .bot-files .icon-only,
+  .bot-items .icon-only {
+    position: relative;
+  }
+  .switch::after,
+  .file-chip .icon-only::after,
+  .bot-files .icon-only::after,
+  .bot-items .icon-only::after,
+  .grp-thumb button::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+  /* Nút dạng chữ ("Đổi tên", "Mở Hộp thư") nằm giữa dòng: nới chủ yếu theo chiều dọc. */
+  button.link::after {
+    content: "";
+    position: absolute;
+    inset: -10px -4px;
+  }
+}

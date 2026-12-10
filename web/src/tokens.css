@@ -343,6 +343,10 @@ body {
   --chart-fill: #0068ff;
   /* Soft: card không viền, tách bằng bóng nhẹ; đường tóc trong danh sách cũng ẩn. */
   --border: transparent;
+  /* Viền của chỗ gõ / chỗ bật: ô nhập, select, ô tích, công tắc tắt. Phải đạt 3:1 (WCAG 1.4.11)
+     thì người dùng mới nhận ra "đây là chỗ gõ": 3.44:1 trên --surface, 3.13:1 trên --background.
+     --border-strong (1.2:1) giữ cho đường kẻ trang trí. Dùng trong a11y.css. */
+  --control-border: #8a8a8f;
 }
 .dark, .force-dark {
   --primary: #4d94ff;
@@ -353,4 +357,5 @@ body {
   --border-focus: #4d94ff;
   --ring-focus: #4d94ff33;
   --border: rgba(160, 180, 220, 0.12);
+  --control-border: #626b80; /* 3.53:1 trên --surface tối, 3.78:1 trên --background tối */
 }

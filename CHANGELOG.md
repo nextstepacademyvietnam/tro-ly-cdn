@@ -9,6 +9,11 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Sửa
+- Ô nhập, ô tích và công tắc có viền rõ hơn, dễ nhận ra chỗ gõ, chỗ bật.
+- Dùng phím Tab để đi giữa các nút giờ thấy rõ đang đứng ở nút nào.
+- Trên điện thoại, nút bấm to hơn, dễ chạm trúng.
+
 ## [0.7.1] - 2026-12-05
 
 ### Mới
