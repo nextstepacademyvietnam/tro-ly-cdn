@@ -23,6 +23,19 @@ describe("chuẩn hoá tin Zalo", () => {
     expect(e).toMatchObject({ threadType: "user", isText: true, text: "xin chào", displayName: "Khách", messageId: "m-1" });
   });
 
+  it("tin trích dẫn: giữ chữ, người gửi, loại của tin cũ; lưu vào hộp thư, thiếu chữ thì lấy từ tin gốc", () => {
+    const q = (quote: unknown, msgId = "m-9") => normalizeMessage({ type: 0, threadId: "u1", isSelf: false, data: { uidFrom: "u1", msgId, content: "ok em", dName: "Khách", ts: "1000", quote } });
+    expect(q({ ownerId: "me", globalMsgId: 55, cliMsgType: 1, msg: "Chiều thứ 5 chị rảnh không ạ?", attach: "", fromD: "Thảo" }).quote).toEqual({ msgId: "55", ownerId: "me", from: "Thảo", text: "Chiều thứ 5 chị rảnh không ạ?", kind: "" });
+    expect(q({ ownerId: "u1", globalMsgId: 56, cliMsgType: 46, msg: "", attach: '{"title":"bang-gia.pdf"}', fromD: "Khách" }).quote).toMatchObject({ kind: "[Tệp]", text: "bang-gia.pdf" });
+    expect(q({ ownerId: "u1", globalMsgId: 57, cliMsgType: 32, msg: "", attach: "hỏng", fromD: "Khách" }).quote).toMatchObject({ kind: "[Ảnh]", text: "" });
+    expect(q(undefined).quote).toBeUndefined();
+    const inbox = new Inbox(openDb(":memory:"), 1);
+    inbox.recordOutbound("u1", "user", "Hẹn chị 9h", "ai", "77", 500);
+    inbox.recordInbound(q({ ownerId: "me", globalMsgId: 77, cliMsgType: 1, msg: "", attach: "", fromD: "" }));
+    expect(JSON.parse(inbox.messages("u1").at(-1)!.quote!)).toMatchObject({ text: "Hẹn chị 9h", ownerId: "me" });
+    expect(inbox.messages("u1")[0]!.quote).toBe("");
+  });
+
   it("ảnh và mention trong nhóm", () => {
     const e = normalizeMessage({ type: 1, threadId: "group-1", data: { uidFrom: "user-2", msgId: "m-2", content: { type: "image" }, mentions: [{ uid: "bot-1" }] } });
     expect(e).toMatchObject({ threadType: "group", isText: false, text: null, mentions: ["bot-1"] });

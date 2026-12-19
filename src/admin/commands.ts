@@ -3,6 +3,7 @@ import type { AssistantStore } from "../core/assistantStore.js";
 import { type ProfileStore, resolveProfile } from "../core/profiles.js";
 import { vnTodayLabel } from "../core/promptLayers.js";
 import type { ReplierAccount } from "../core/replier.js";
+import { stripMarks } from "../core/plainText.js";
 import { fold } from "../core/replyPolicy.js";
 import type { ChatMessage, Engine } from "../engines/index.js";
 import type { DB } from "../server/db.js";
@@ -189,7 +190,8 @@ export class AdminCommands {
     return next;
   }
 
-  private async say(acc: ReplierAccount, thread: string, text: string) {
+  private async say(acc: ReplierAccount, thread: string, raw: string) {
+    const text = stripMarks(raw);
     const ids = await acc.sendText(thread, "user", text);
     acc.inbox.recordOutbound(thread, "user", text, "ai", ids[0] ?? null, this.now(), "admin");
   }

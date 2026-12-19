@@ -1,4 +1,5 @@
 import type { ReplierAccount } from "../core/replier.js";
+import { stripMarks } from "../core/plainText.js";
 import { fold } from "../core/replyPolicy.js";
 import type { Profile, ProfileStore } from "../core/profiles.js";
 import type { Engine } from "../engines/index.js";
@@ -8,8 +9,12 @@ import type { Recipient, RecipientFlag, Task, TaskGoal, TaskStore, TaskTarget } 
 const DAY = 86_400_000;
 /** Một nhiệm vụ gửi tối đa ngần này người (hàng đợi vẫn giữ trần 100 tin/ngày mỗi nick, nhiều người thì chạy nhiều ngày). */
 export const TASK_MAX_RECIPIENTS = 300;
-/** Không nhắn lại khách đã nhận tin của nhiệm vụ khác trong ngần này. */
+/**
+ * Nhắn theo nhóm / nhãn / bộ lọc / mức tiềm năng: mặc định bỏ khách đã nhận tin của nhiệm vụ khác trong ngần này
+ * (chủ bấm "Gửi cả những người này" thì vẫn gửi). Khách chủ gọi đích danh thì không bỏ, chỉ ghi chú trên kế hoạch.
+ */
 export const TASK_COOLDOWN_MS = 3 * DAY;
+export const RECENT_REASON = "vừa nhận tin nhiệm vụ khác trong 3 ngày";
 /** Hội thoại im ngần này thì tóm tắt phản hồi của khách. */
 export const SUMMARIZE_QUIET_MS = 30 * 60_000;
 /** Cờ phản hồi cần báo chủ ngay. */
@@ -64,6 +69,8 @@ export interface TaskDraftInput {
   replyDays?: number;
   profileId?: number | null;
   startAt?: number;
+  /** Chủ nói rõ gửi cả khách vừa nhận tin trong 3 ngày. */
+  includeRecent?: boolean;
 }
 
 /** Ngữ cảnh nhiệm vụ đưa cho bộ trả lời khi khách đang trả lời tin nhiệm vụ. */
@@ -122,6 +129,7 @@ export class TaskService {
   async resolve(
     accountId: number,
     target: TaskTarget,
+    opts: { includeRecent?: boolean } = {},
   ): Promise<{ recipients: { threadId: string; threadType: "user" | "group"; name: string }[]; skipped: { reason: string; count: number }[] }> {
     const acc = this.d.account(accountId);
     if (!acc) throw new Error("Không có nick này");
@@ -149,7 +157,7 @@ export class TaskService {
     }
     // Bỏ: chính nick, Cloud của tôi, admin; khách xin không nhận tin; khách đang tắt bot; khách vừa nhận tin nhiệm vụ khác.
     const excluded = new Set([acc.ownId(), ...this.d.excluded(accountId)]);
-    const recent = this.d.store.recentlyMessaged(accountId, now - TASK_COOLDOWN_MS);
+    const recent = opts.includeRecent || target.kind === "people" ? new Map<string, number>() : this.d.store.recentlyMessaged(accountId, now - TASK_COOLDOWN_MS);
     const counts = new Map<string, number>();
     const skip = (reason: string) => counts.set(reason, (counts.get(reason) ?? 0) + 1);
     const seen = new Set<string>();
@@ -160,7 +168,7 @@ export class TaskService {
       const c = acc.inbox.conversation(r.threadId);
       if (c?.no_proactive) skip("đã xin không nhận tin");
       else if (c?.assigned_off) skip("đang tắt bot với khách này");
-      else if (recent.has(r.threadId)) skip("vừa nhận tin nhiệm vụ khác trong 3 ngày");
+      else if (recent.has(r.threadId)) skip(RECENT_REASON);
       else if (out.length >= TASK_MAX_RECIPIENTS) skip(`quá ${TASK_MAX_RECIPIENTS} người một nhiệm vụ`);
       else out.push({ threadId: r.threadId, threadType: "user", name: r.name || c?.name || "" });
     }
@@ -225,10 +233,11 @@ export class TaskService {
 
   /** Lập nhiệm vụ ở trạng thái Chờ duyệt (chưa gửi gì). */
   async draft(input: TaskDraftInput): Promise<Task> {
-    const samples = input.samples.map((s) => s.trim()).filter(Boolean).slice(0, 5);
+    const samples = input.samples.map((s) => stripMarks(s).trim()).filter(Boolean).slice(0, 5);
     if (!samples.length) throw new Error("Nhiệm vụ cần ít nhất một tin mẫu");
-    const { recipients, skipped } = await this.resolve(input.accountId, input.target);
-    if (!recipients.length) throw new Error(`Không còn ai để gửi${skipped.length ? ` (đã bỏ: ${skipped.map((s) => `${s.count} ${s.reason}`).join(", ")})` : ""}`);
+    const { recipients, skipped } = await this.resolve(input.accountId, input.target, { includeRecent: input.includeRecent });
+    // Chỉ còn người vừa nhận tin: vẫn lập kế hoạch (0 người) để chủ bấm "Gửi cả những người này" nếu muốn.
+    if (!recipients.length && !skipped.some((s) => s.reason === RECENT_REASON)) throw new Error(`Không còn ai để gửi${skipped.length ? ` (đã bỏ: ${skipped.map((s) => `${s.count} ${s.reason}`).join(", ")})` : ""}`);
     const profiles = this.d.profiles.list(input.accountId);
     const profileId = input.profileId && profiles.some((p) => p.id === input.profileId) ? input.profileId : (profiles[0]?.id ?? null);
     const id = this.d.store.create(
@@ -252,11 +261,33 @@ export class TaskService {
     return this.d.store.get(id)!;
   }
 
+  /** Chủ muốn gửi cả khách vừa nhận tin trong 3 ngày: chọn lại người nhận, vẫn chờ duyệt. */
+  async includeRecent(id: number): Promise<Task> {
+    const t = this.must(id);
+    if (t.status !== "cho_duyet") throw new Error("Chỉ sửa được kế hoạch đang chờ duyệt");
+    const { recipients, skipped } = await this.resolve(t.accountId, t.target, { includeRecent: true });
+    if (!recipients.length) throw new Error("Không còn ai để gửi");
+    this.d.store.replaceRecipients(id, recipients, skipped);
+    return this.d.store.get(id)!;
+  }
+
+  /** Người nhận của kế hoạch chờ duyệt đã nhận tin nhiệm vụ khác trong 3 ngày qua (để chủ biết trước khi duyệt). */
+  recentNotes(t: Task): { name: string; at: number }[] {
+    if (t.status !== "cho_duyet") return [];
+    const recent = this.d.store.recentlyMessaged(t.accountId, this.now() - TASK_COOLDOWN_MS);
+    if (!recent.size) return [];
+    return this.d.store
+      .recipients(t.id)
+      .filter((r) => r.threadType === "user" && recent.has(r.threadId))
+      .map((r) => ({ name: r.name || "Khách", at: recent.get(r.threadId)! }));
+  }
+
   // ---------- Duyệt, dừng, kết thúc ----------
   approve(id: number): Task {
     const t = this.must(id);
     if (t.status !== "cho_duyet") throw new Error("Nhiệm vụ này không còn chờ duyệt");
     if (!t.samples.length) throw new Error("Chưa có tin mẫu");
+    if (!this.d.store.progress(id).total) throw new Error("Kế hoạch chưa có ai để gửi. Bấm \"Gửi cả những người này\" nếu vẫn muốn gửi khách vừa nhận tin");
     this.d.store.setStatus(id, "dang_chay", this.now());
     return this.d.store.get(id)!;
   }

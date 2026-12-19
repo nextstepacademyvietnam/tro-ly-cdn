@@ -24,6 +24,8 @@ export interface InboundEvent {
   msgType: string;
   /** Tin này trả lời (trích dẫn) tin của ai — dùng để biết khách đang reply trợ lý. */
   quoteOwnerId?: string;
+  /** Nội dung tin được trích dẫn (Zalo gửi kèm), để hiện trong Hộp thư và cho trợ lý hiểu khách đang nói về tin nào. */
+  quote?: QuotedMessage;
   receivedAt: number;
   /** Ảnh hoặc file kèm tin (chỉ chat.photo / share.file): đường tải của Zalo, tên file, cỡ (byte, 0 = không rõ). */
   attachment?: InboundAttachment;
@@ -33,6 +35,53 @@ export interface InboundEvent {
    */
   nonText?: NonText;
 }
+
+/** Tin cũ được người nhắn trích dẫn lại. `text` rỗng khi tin cũ không phải chữ (xem `kind`). */
+export interface QuotedMessage {
+  msgId: string;
+  ownerId: string;
+  from: string;
+  text: string;
+  /** "" = chữ; còn lại là nhãn như "[Ảnh]", "[Tệp]". */
+  kind: string;
+}
+
+export const QUOTE_MAX = 1500;
+/** Mã loại tin trong phần trích dẫn (zca-js getClientMessageType) → nhãn. */
+const QUOTE_KIND: Record<number, string> = { 31: "[Tin nhắn thoại]", 32: "[Ảnh]", 36: "[Sticker]", 37: "[Ảnh]", 38: "[Liên kết]", 43: "[Vị trí]", 44: "[Video]", 46: "[Tệp]", 49: "[Sticker]" };
+
+export function parseQuote(raw: unknown): QuotedMessage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const q = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  const kind = QUOTE_KIND[Number(q.cliMsgType)] ?? "";
+  let text = str(q.msg).trim();
+  if (!text && kind) {
+    // Ảnh có chú thích, file có tên, liên kết có tiêu đề: nằm trong `attach` (JSON).
+    try {
+      const a = (typeof q.attach === "string" ? JSON.parse(q.attach || "{}") : q.attach) as Record<string, unknown> | null;
+      text = str(a?.title).trim() || str(a?.description).trim();
+    } catch {
+      /* không đọc được thì chỉ hiện nhãn */
+    }
+  }
+  const msgId = str(q.globalMsgId);
+  if (!text && !kind && (!msgId || msgId === "0")) return undefined;
+  return { msgId: msgId === "0" ? "" : msgId, ownerId: str(q.ownerId), from: str(q.fromD).slice(0, 120), text: text.slice(0, QUOTE_MAX), kind };
+}
+
+/** Đọc lại trích dẫn đã lưu trong bảng messages. */
+export function parseStoredQuote(json: string | null | undefined): QuotedMessage | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as QuotedMessage;
+  } catch {
+    return null;
+  }
+}
+
+/** Một dòng tả tin được trích dẫn: "[Ảnh] bảng giá", "chiều thứ 5 nhé". */
+export const quoteText = (q: QuotedMessage) => [q.kind, q.text].filter(Boolean).join(" ") || "[tin cũ]";
 
 export type NonText = "readable" | "sticker" | "other";
 const isSticker = (msgType: string) => /sticker|gif/i.test(msgType);
@@ -240,6 +289,7 @@ export function normalizeMessage(message: RawMessage, now = Date.now()): Inbound
     mentions: rawMentions.map((m) => String(m?.uid ?? "")).filter(Boolean),
     msgType: String(data.msgType ?? ""),
     quoteOwnerId: (data.quote as { ownerId?: unknown } | undefined)?.ownerId ? String((data.quote as { ownerId?: unknown }).ownerId) : undefined,
+    quote: parseQuote(data.quote),
     receivedAt: Number(data.ts) > 0 ? Number(data.ts) : now,
     attachment: content === null ? parseAttachment(String(data.msgType ?? ""), data.content) : undefined,
   };

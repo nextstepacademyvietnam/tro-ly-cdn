@@ -1,6 +1,6 @@
 import type { DB } from "../../server/db.js";
 import { isClosingMessage } from "../../core/waiting.js";
-import { describeNonText, type InboundEvent, type ThreadType } from "./protocol.js";
+import { QUOTE_MAX, describeNonText, type InboundEvent, type QuotedMessage, type ThreadType } from "./protocol.js";
 
 export type MessageSource = "zalo" | "owner" | "ai";
 
@@ -47,6 +47,8 @@ export interface MessageRow {
   created_at: number;
   /** JSON của ảnh / file đã tải về (xem `MessageAttachment`); '' = không có. */
   attachment?: string;
+  /** JSON tin được trích dẫn (xem `QuotedMessage`); '' = không có. */
+  quote?: string;
 }
 
 /** Hộp thư Zalo của MỘT tài khoản, lưu trong SQLite (chỉ trên máy chạy app). */
@@ -89,12 +91,13 @@ export class Inbox {
     if (opts.sentByApp) return false;
     const text = event.isText ? event.text : null;
     const kind = event.isText ? "text" : event.msgType || "other";
+    const quote = event.quote ? JSON.stringify(this.fillQuote(event.threadId, event.quote)) : "";
     // Hội thoại phải có trước (khoá ngoại).
     this.touchConversation(event.threadId, event.threadType, "", 0, 0, opts.conversationName);
     const res = this.db
       .prepare(
-        `INSERT OR IGNORE INTO messages (account_id, thread_id, zalo_msg_id, sender_id, sender_name, direction, source, text, kind, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO messages (account_id, thread_id, zalo_msg_id, sender_id, sender_name, direction, source, text, kind, created_at, quote)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         this.accountId,
@@ -107,11 +110,22 @@ export class Inbox {
         text,
         kind,
         event.receivedAt,
+        quote,
       );
     if (Number(res.changes) === 0) return false;
     const preview = text ?? describeNonText(event.msgType);
     this.touchConversation(event.threadId, event.threadType, preview, event.receivedAt, event.isSelf ? 0 : 1, opts.conversationName);
     return true;
+  }
+
+  /** Zalo gửi trích dẫn thiếu chữ: lấy từ tin gốc đã lưu trong hộp thư (nếu có). */
+  private fillQuote(threadId: string, q: QuotedMessage): QuotedMessage {
+    if (q.text || !q.msgId) return q;
+    const m = this.db
+      .prepare("SELECT text, kind, sender_name FROM messages WHERE account_id = ? AND thread_id = ? AND zalo_msg_id = ?")
+      .get(this.accountId, threadId, q.msgId) as { text: string | null; kind: string; sender_name: string } | undefined;
+    if (!m) return q;
+    return { ...q, from: q.from || m.sender_name, text: (m.text ?? "").slice(0, QUOTE_MAX), kind: m.text ? q.kind : q.kind || describeNonText(m.kind) };
   }
 
   /** Ghi ảnh / file đã tải về cho tin vừa nhận (tìm theo mã tin Zalo). */

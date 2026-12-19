@@ -2,6 +2,7 @@ import { PERMS, hasPerm } from "../../org/access.js";
 import fs from "node:fs";
 import path from "node:path";
 import { parseStoredAttachment } from "../../channels/zalo/media.js";
+import { parseStoredQuote, quoteText } from "../../channels/zalo/protocol.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AccountManager } from "../../channels/zalo/accounts.js";
 import { type ProfileStore, resolveProfile } from "../../core/profiles.js";
@@ -255,8 +256,11 @@ export function registerAccountRoutes(
     if (!conv) return reply.code(404).send({ error: "Không có hội thoại này" });
     s.inbox.markRead(req.params.id);
     // Ảnh / file khách gửi: trả loại, tên, cỡ, đã đọc được chữ chưa (không gửi cả nội dung file về trình duyệt).
-    const messages = s.inbox.messages(req.params.id).map(({ attachment, ...m }) => {
+    const messages = s.inbox.messages(req.params.id).map(({ attachment, quote, ...m0 }) => {
       const a = parseStoredAttachment(attachment);
+      const q = parseStoredQuote(quote);
+      // Chat riêng: tin không phải của khách thì là của mình.
+      const m = q ? { ...m0, quote: { text: quoteText(q), from: conv.thread_type === "user" && q.ownerId !== conv.thread_id ? "Bạn" : q.from } } : m0;
       return a
         ? { ...m, attachment: { kind: a.kind, name: a.name, size: a.size, hasFile: Boolean(a.file), hasText: Boolean(a.text), error: a.error ?? "" } }
         : m;

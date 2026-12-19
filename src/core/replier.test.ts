@@ -432,4 +432,10 @@ describe("ảnh / file khách gửi trong lịch sử đưa cho AI", () => {
     expect(last.content).toContain("không xem được: Zalo trả lỗi 404");
     expect(last.images).toBeUndefined();
   });
+
+  it("khách trích dẫn tin cũ: AI thấy nội dung tin đó và biết là tin của ai", async () => {
+    const t = setup();
+    await t.receive(ev({ text: "Ok em, 3h nhé", receivedAt: NOW - 1000, quote: { msgId: "9", ownerId: OWN, from: "Thảo", text: "Chiều thứ 5 chị rảnh không ạ?", kind: "" } }));
+    expect(t.calls[0].messages.at(-1)!.content).toBe('[Trích dẫn tin cũ của bên bạn: "Chiều thứ 5 chị rảnh không ạ?"]\nOk em, 3h nhé');
+  });
 });

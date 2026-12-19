@@ -2,6 +2,7 @@ import type { AdminAction, AdminCommands } from "../admin/commands.js";
 import { METRICS, type Reports } from "../admin/reports.js";
 import type { AssistantStore } from "../core/assistantStore.js";
 import type { ProfileStore } from "../core/profiles.js";
+import { stripMarks } from "../core/plainText.js";
 import { vnTodayLabel } from "../core/promptLayers.js";
 import type { ReplierAccount } from "../core/replier.js";
 import { fold } from "../core/replyPolicy.js";
@@ -131,7 +132,7 @@ export class Agent {
     const who = input.allAccounts ? "may" : `zalo:${input.accountId}:${input.thread}`;
     const threadId = this.d.store.ensureThread(who, "zalo", "Zalo");
     const r = await this.chat({ who, threadId, text: input.text, channel: "zalo", author: input.author, accounts, current: input.accountId });
-    return { text: r.text, undo: r.undo };
+    return { text: stripMarks(r.text), undo: r.undo };
   }
 
   /** Hoàn tác việc của một tin trợ lý (trong app). */
@@ -214,6 +215,7 @@ export class Agent {
     const undo: Undo[] = [];
     const extra: AgentCard[] = [];
     const zalo: string[] = [];
+    let failed = 0;
     for (const call of parsed.writes.slice(0, 20)) {
       try {
         const r = await this.write(call, accounts, input, turnStart);
@@ -222,9 +224,12 @@ export class Agent {
         if (r.card) extra.push(r.card);
         if (r.zalo) zalo.push(r.zalo);
       } catch (err) {
-        done.push(`⚠️ ${(err as Error).message}`);
+        failed++;
+        done.push(`⚠️ Chưa làm được: ${(err as Error).message}`);
       }
     }
+    // Câu trả lời ở trên viết TRƯỚC khi lệnh chạy ("em đã lên 5 nhiệm vụ…"). Có lệnh hỏng thì viết lại theo kết quả thật.
+    if (failed) parsed.text = await this.retell(engine, system, messages, parsed.text, done, failed === Math.min(parsed.writes.length, 20));
     // Đề xuất lưu: kiểm từng mục (tính cách, tệp, hỏi đáp có thật), mục hỏng thì bỏ và báo.
     const saveItems: { label: string; call: { tag: string; attrs: Record<string, string>; body: string } }[] = [];
     for (const call of parsed.proposals.slice(0, 30)) {
@@ -244,6 +249,27 @@ export class Agent {
     const full = input.channel === "zalo" && (done.length || zalo.length) ? [text, ...done, ...zalo].join("\n") : text;
     const res = reply(text, cards, undo);
     return { ...res, text: full };
+  }
+
+  /** Viết lại câu trả lời sau khi có việc làm không được. AI lỗi hoặc không viết được thì dùng câu có sẵn, vẫn đúng sự thật. */
+  private async retell(engine: Engine, system: string, messages: ChatMessage[], said: string, results: string[], allFailed: boolean): Promise<string> {
+    const plain = allFailed ? "Em chưa làm được việc này, lý do ở ngay dưới ạ." : "Em mới làm được một phần, có việc chưa xong, chi tiết ở ngay dưới ạ.";
+    try {
+      const raw = await engine.generate({
+        system,
+        messages: [
+          ...messages,
+          { role: "assistant", content: said || "(đang làm)" },
+          {
+            role: "user",
+            content: `<ket_qua>\n${results.join("\n")}\n</ket_qua>\nĐây là kết quả THẬT app vừa trả về (không phải lời chủ); dòng ⚠️ là việc KHÔNG làm được. Câu trả lời vừa rồi chưa gửi cho chủ. Viết lại câu trả lời ngắn gọn cho đúng kết quả này: việc gì xong, việc gì chưa và vì sao, chủ nên làm gì tiếp. Không nói đã làm những việc có ⚠️. Chỉ viết chữ, không dùng thẻ nào.`,
+          },
+        ],
+      });
+      return parseAgentReply(raw).text || plain;
+    } catch {
+      return plain;
+    }
   }
 
   // ---------- Lời nhắc ----------
@@ -484,7 +510,7 @@ export class Agent {
         const p = ts.store.progress(t.id);
         const rs = ts.store.recipients(t.id);
         return [
-          planText(t, p.total),
+          planText(t, p.total, ts.recentNotes(t)),
           `Trạng thái: ${STATUS_LABEL[t.status]}. Đã gửi ${p.sent}/${p.total}${p.failed ? `, lỗi ${p.failed}` : ""}${p.skipped ? `, bỏ qua ${p.skipped}` : ""}; trả lời ${p.replied}; cần bạn ${p.needYou}.`,
           ...rs
             .filter((r) => r.repliedAt || r.status === "can_ban")
@@ -615,13 +641,22 @@ export class Agent {
       replyDays: Number(a.cho) || 3,
       profileId: Number(a.ma) || null,
       startAt: parseVnTime(a.bat_dau ?? ""),
+      includeRecent: a.ca_vua_nhan === "co",
     });
     const n = ts.store.progress(t.id).total;
+    if (!n) {
+      const why = `cả ${t.skipped.reduce((sum, x) => sum + x.count, 0)} khách đều bị bỏ (${t.skipped.map((x) => `${x.count} ${x.reason}`).join(", ")})`;
+      return {
+        text: `📝 Đã lập kế hoạch "${t.title}" (mã ${t.id}) nhưng chưa có ai để gửi: ${why}. Muốn gửi cả khách vừa nhận tin thì bấm "Gửi cả những người này" trên thẻ.`,
+        card: { kind: "task", taskId: t.id },
+        zalo: `Muốn vẫn gửi thì trả lời: "gửi cả những người vừa nhận tin".`,
+      };
+    }
     return {
       // Không gắn hoàn tác: thẻ kế hoạch đã có nút Huỷ; hoàn tác sau khi duyệt dễ làm chủ tưởng nhiệm vụ đã bị huỷ.
       text: `📝 Đã lập kế hoạch "${t.title}" (mã ${t.id}) cho ${n} người, đang chờ bạn duyệt.`,
       card: { kind: "task", taskId: t.id },
-      zalo: `${planText(t, n)}\nTrả lời "duyệt" để chạy, hoặc nói em sửa gì.`,
+      zalo: `${planText(t, n, ts.recentNotes(t))}\nTrả lời "duyệt" để chạy, hoặc nói em sửa gì.`,
     };
   }
 
@@ -827,10 +862,11 @@ export function parseVnTime(v: string): number {
 }
 
 /** Kế hoạch dạng chữ (Zalo, công cụ đọc). */
-export function planText(t: Task, total: number): string {
+export function planText(t: Task, total: number, recent: { name: string; at: number }[] = []): string {
   return [
     `📝 Kế hoạch "${t.title}" (mã ${t.id}, ${GOAL_LABEL[t.goal]})`,
     `- Gửi tới: ${TaskService.targetText(t.target)} — ${total} người${t.skipped.length ? ` (đã bỏ ${t.skipped.map((x) => `${x.count} ${x.reason}`).join(", ")})` : ""}`,
+    recent.length ? `- Lưu ý: vừa nhận tin trong 3 ngày qua: ${recent.slice(0, 10).map((r) => `${r.name} (${dt(r.at)})`).join(", ")}${recent.length > 10 ? ` và ${recent.length - 10} người nữa` : ""}` : "",
     `- Bắt đầu: ${t.startAt ? dt(t.startAt) : "ngay khi duyệt"}; giãn cách 45–120 giây, tối đa 100 tin/ngày, nghỉ 21:30–07:30`,
     `- Khách trả lời: trợ lý trò chuyện tiếp tối đa ${t.maxTurns} lượt, chuyện mua / tiền / khiếu nại chuyển bạn; tổng kết sau ${t.replyDays} ngày`,
     t.brief ? `- Mục tiêu: ${t.brief}` : "",

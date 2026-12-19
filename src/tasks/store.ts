@@ -149,8 +149,7 @@ export class TaskStore {
             now,
           ).lastInsertRowid,
       );
-      const ins = this.db.prepare("INSERT OR IGNORE INTO task_recipients (task_id, account_id, thread_id, thread_type, name) VALUES (?, ?, ?, ?, ?)");
-      for (const r of recipients) ins.run(id, t.accountId, r.threadId, r.threadType, r.name.slice(0, 200));
+      this.insertRecipients(id, t.accountId, recipients);
       this.db.exec("COMMIT");
       return id;
     } catch (err) {
@@ -267,11 +266,33 @@ export class TaskStore {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM task_recipients WHERE account_id = ? AND thread_type = 'user' AND sent_at >= ?").get(accountId, since) as { n: number }).n;
   }
 
-  /** Khách đã nhận tin của bất kỳ nhiệm vụ nào từ mốc `since` (để không nhắn dồn một người). */
-  recentlyMessaged(accountId: number, since: number): Set<string> {
-    return new Set(
-      (this.db.prepare("SELECT thread_id FROM task_recipients WHERE account_id = ? AND sent_at >= ?").all(accountId, since) as { thread_id: string }[]).map((r) => r.thread_id),
-    );
+  /** Khách đã nhận tin của bất kỳ nhiệm vụ nào từ mốc `since` (để không nhắn dồn một người) → lần nhận gần nhất. */
+  recentlyMessaged(accountId: number, since: number): Map<string, number> {
+    const rows = this.db
+      .prepare("SELECT thread_id, MAX(sent_at) AS at FROM task_recipients WHERE account_id = ? AND sent_at >= ? GROUP BY thread_id")
+      .all(accountId, since) as { thread_id: string; at: number }[];
+    return new Map(rows.map((r) => [r.thread_id, Number(r.at)]));
+  }
+
+  /** Thay danh sách người nhận của kế hoạch CHƯA duyệt (chưa gửi ai). */
+  replaceRecipients(taskId: number, recipients: { threadId: string; threadType: "user" | "group"; name: string }[], skipped: Task["skipped"]) {
+    const t = this.get(taskId);
+    if (!t || t.status !== "cho_duyet") throw new Error("Chỉ sửa được kế hoạch đang chờ duyệt");
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("DELETE FROM task_recipients WHERE task_id = ?").run(taskId);
+      this.insertRecipients(taskId, t.accountId, recipients);
+      this.db.prepare("UPDATE tasks SET skipped = ? WHERE id = ?").run(JSON.stringify(skipped), taskId);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  private insertRecipients(taskId: number, accountId: number, recipients: { threadId: string; threadType: "user" | "group"; name: string }[]) {
+    const ins = this.db.prepare("INSERT OR IGNORE INTO task_recipients (task_id, account_id, thread_id, thread_type, name) VALUES (?, ?, ?, ?, ?)");
+    for (const r of recipients) ins.run(taskId, accountId, r.threadId, r.threadType, r.name.slice(0, 200));
   }
 
   /** Nhiệm vụ đang trò chuyện với khách này (đã gửi, còn trong số ngày chờ phản hồi, nhiệm vụ đang chạy). */
