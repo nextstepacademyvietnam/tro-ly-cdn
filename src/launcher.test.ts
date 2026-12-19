@@ -98,7 +98,8 @@ describe("launcher.mjs", () => {
     const t = await setup(true);
     expect(await until(() => t.state()?.result === "rolled_back")).toBe(true);
     expect(t.current().version).toBe("0.1.0");
-    expect(fs.existsSync(path.join(t.root, "versions", "0.2.0"))).toBe(false);
+    // Launcher ghi kết quả trước rồi mới xoá thư mục bản hỏng: chờ, không kiểm ngay (máy chạy test nhanh sẽ trượt).
+    expect(await until(() => !fs.existsSync(path.join(t.root, "versions", "0.2.0")))).toBe(true);
     expect(t.state().error).toMatch(/dừng ngay/);
     expect(fs.readFileSync(path.join(t.root, "data", "tro-ly.sqlite"), "utf8")).toBe("du-lieu-sao-luu");
     expect(
