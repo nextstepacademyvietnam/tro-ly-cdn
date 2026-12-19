@@ -1,7 +1,7 @@
 import { type DragEvent, type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Brain, Check, FileText, LoaderCircle, MessageSquarePlus, Paperclip, PanelLeft, PanelRight, Pencil, Send, Sun, Trash2, Undo2, X } from "lucide-react";
 import { type Account, api, readAsBase64 } from "../api";
-import { timeAndDay } from "../ui";
+import { RichText, timeAndDay } from "../ui";
 import { BotPanel } from "./BotPanel";
 import { ProfilesPage } from "./ProfilesPage";
 import { TaskCard } from "./TasksPage";
@@ -410,7 +410,7 @@ function AgentChat({
                     ))}
                   </div>
                 )}
-                <div className="agent-text">{m.text}</div>
+                <div className="agent-text">{m.role === "chu" ? m.text : <RichText text={m.text} />}</div>
                 {m.cards.map((c, i) =>
                   c.kind === "done" ? (
                     <div key={i} className={c.undone ? "agent-card undone" : "agent-card"}>

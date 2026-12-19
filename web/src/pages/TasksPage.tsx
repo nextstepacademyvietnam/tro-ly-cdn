@@ -1,7 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Bot, CalendarClock, CalendarPlus, CheckCircle2, CircleAlert, ClockAlert, Ellipsis, ListChecks, LoaderCircle, Pause, Play, Plus, Rocket, RotateCw, Square, Trash2 } from "lucide-react";
 import { api } from "../api";
-import { Popover, timeAndDay } from "../ui";
+import { Popover, RichText, timeAndDay } from "../ui";
 import { ScheduleForm } from "../schedules/ScheduleForm";
 import { ScheduleRow, dayGroup, pastDay, timeOnly } from "../schedules/ScheduleRow";
 import type { Schedule } from "../schedules/types";
@@ -36,6 +36,10 @@ export interface TaskView {
   createdAt: number;
   approvedAt: number;
   finishedAt: number;
+  /** Số người bị bỏ vì vừa nhận tin nhiệm vụ khác trong 3 ngày (chỉ khi chờ duyệt). */
+  recentSkipped?: number;
+  /** Người nhận vừa nhận tin nhiệm vụ khác trong 3 ngày. */
+  recentNotes?: { name: string; at: number }[];
   progress: TaskProgress;
 }
 interface Recipient {
@@ -152,6 +156,27 @@ export function TaskCard({ taskId, onOpen }: { taskId: number; onOpen: (id: numb
           <span className="muted">Gửi tới:</span> {t.targetText} — <b>{t.progress.total} người</b>
           {t.skipped.length > 0 && <span className="muted"> (đã bỏ {t.skipped.map((s) => `${s.count} ${s.reason}`).join(", ")})</span>}
         </div>
+        {editing && (t.recentSkipped ?? 0) > 0 && (
+          <div>
+            <button type="button" className="small-btn" disabled={busy} onClick={() => void act("include-recent")}>
+              Gửi cả những người này
+            </button>{" "}
+            <span className="muted">{t.recentSkipped} người vừa nhận tin trong 3 ngày qua.</span>
+          </div>
+        )}
+        {editing && (t.recentNotes?.length ?? 0) > 0 && (
+          <div className="task-recent">
+            <CircleAlert className="ic-inl" aria-hidden />{" "}
+            {t.recentNotes!.length === 1 ? (
+              <>Khách này vừa nhận tin {timeAndDay(t.recentNotes![0]!.at)}.</>
+            ) : (
+              <>
+                {t.recentNotes!.length} người vừa nhận tin trong 3 ngày qua: {t.recentNotes!.slice(0, 5).map((r) => `${r.name} (${timeAndDay(r.at)})`).join(", ")}
+                {t.recentNotes!.length > 5 ? "…" : "."}
+              </>
+            )}
+          </div>
+        )}
         <div>
           <span className="muted">Nick:</span> {t.accountName} · <span className="muted">Khách trả lời:</span> trợ lý trao đổi tiếp tối đa {t.maxTurns} lượt, tổng kết sau {t.replyDays} ngày
         </div>
@@ -181,7 +206,7 @@ export function TaskCard({ taskId, onOpen }: { taskId: number; onOpen: (id: numb
           </label>
           <p className="muted small">Gửi giãn cách 45–120 giây, tối đa 100 tin/ngày mỗi nick, nghỉ 21:30–07:30. {"{tên}"}, {"{xưng hô}"} được điền theo từng khách.</p>
           <div className="row">
-            <button type="button" className="primary" disabled={busy} onClick={() => void act("approve")}>
+            <button type="button" className="primary" disabled={busy || t.progress.total === 0} onClick={() => void act("approve")}>
               {busy ? <LoaderCircle className="spin" aria-hidden /> : <Rocket aria-hidden />} Duyệt và chạy
             </button>
             {dirty && (
@@ -655,7 +680,7 @@ function TaskDetail({ id, onBack, onOpenThread }: { id: number; onBack: () => vo
           <strong>
             <CheckCircle2 aria-hidden className="inline-ico" /> Báo cáo
           </strong>
-          <div className="agent-text small">{t.report}</div>
+          <div className="agent-text small"><RichText text={t.report} /></div>
         </div>
       )}
       {t.status !== "cho_duyet" && (

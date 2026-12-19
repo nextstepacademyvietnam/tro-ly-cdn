@@ -1,4 +1,5 @@
 import type { AssistantStore } from "../core/assistantStore.js";
+import { stripMarks } from "../core/plainText.js";
 import type { ReplierAccount } from "../core/replier.js";
 import { WAIT_LOOKBACK_MS, WAIT_REPLY_MS } from "../core/waiting.js";
 import { inQuietVN, vnDay } from "../care/prompt.js";
@@ -63,7 +64,7 @@ export class OwnerAlerts {
   alert(accountId: number, text: string) {
     if (!this.enabled(accountId)) return;
     const q = this.queue.get(accountId) ?? { items: [], first: this.now() };
-    if (q.items.length < 20) q.items.push(text.slice(0, 300));
+    if (q.items.length < 20) q.items.push(stripMarks(text).slice(0, 300));
     this.queue.set(accountId, q);
   }
 
@@ -73,7 +74,7 @@ export class OwnerAlerts {
     if (!acc?.isConnected()) throw new Error("Zalo chưa kết nối");
     const own = this.d.selfThread?.(accountId) || acc.ownId();
     if (!own) throw new Error("Chưa biết mã Zalo của tài khoản này");
-    await acc.sendText(own, "user", text);
+    await acc.sendText(own, "user", stripMarks(text));
   }
 
   async test(accountId: number): Promise<void> {

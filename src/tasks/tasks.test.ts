@@ -9,7 +9,7 @@ import type { Engine } from "../engines/index.js";
 import { MEMBER_DAILY_CAP, ScheduleRunner } from "../scheduler/runner.js";
 import { ScheduleStore } from "../scheduler/store.js";
 import { openDb } from "../server/db.js";
-import { TaskService } from "./service.js";
+import { RECENT_REASON, TaskService } from "./service.js";
 import { TaskStore } from "./store.js";
 
 // 02/12/2026 10:00 giờ VN (ngoài giờ yên lặng)
@@ -109,7 +109,34 @@ describe("Nhiệm vụ gửi tin", () => {
       { thread: "k2", text: "Chào Nam, em hỏi chút về workshop ạ" },
     ]);
     expect(t.tasks.store.progress(task.id)).toMatchObject({ total: 2, sent: 2, pending: 0 });
-    await expect(t.tasks.draft({ ...draftInput, title: "Lần 2" })).rejects.toThrow(/vừa nhận tin nhiệm vụ khác/);
+    // Ai cũng vừa nhận tin: vẫn có kế hoạch (0 người) để chủ bấm gửi cả những người này; chưa bấm thì không duyệt được.
+    const again = await t.tasks.draft({ ...draftInput, title: "Lần 2" });
+    expect(t.tasks.store.recipients(again.id)).toEqual([]);
+    expect(again.skipped).toContainEqual({ reason: RECENT_REASON, count: 2 });
+    expect(() => t.tasks.approve(again.id)).toThrow(/chưa có ai để gửi/);
+    const more = await t.tasks.includeRecent(again.id);
+    expect(more.status).toBe("cho_duyet");
+    // Khách xin không nhận tin (k3) và khách tắt bot (k4) vẫn bị bỏ.
+    expect(t.tasks.store.recipients(again.id).map((r) => r.threadId)).toEqual(["k1", "k2"]);
+    expect(more.skipped.map((s) => s.reason)).toEqual(["đã xin không nhận tin", "đang tắt bot với khách này"]);
+    expect(t.tasks.recentNotes(more).map((r) => r.name)).toEqual(["Lan", "Nam"]);
+    t.tasks.approve(again.id);
+    await expect(t.tasks.includeRecent(again.id)).rejects.toThrow(/chờ duyệt/);
+  });
+
+  it("khách gọi đích danh: vừa nhận tin vẫn lập được, có ghi chú; xin không nhận tin thì vẫn chặn", async () => {
+    const t = setup();
+    const first = await t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["Lan"] } });
+    expect(t.tasks.recentNotes(first)).toEqual([]);
+    t.tasks.approve(first.id);
+    await t.runner.memberTick(t.getNow());
+    t.setNow(t.getNow() + 3_600_000);
+    const second = await t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["Lan"] }, samples: ["**Chào** {tên}"] });
+    expect(t.tasks.store.recipients(second.id).map((r) => r.threadId)).toEqual(["k1"]);
+    expect(second.samples).toEqual(["Chào {tên}"]);
+    expect(t.tasks.recentNotes(second)).toEqual([{ name: "Lan", at: expect.any(Number) }]);
+    t.inbox.setNoProactive("k1", true);
+    await expect(t.tasks.draft({ ...draftInput, target: { kind: "people", queries: ["Lan"] } })).rejects.toThrow(/xin không nhận tin/);
   });
 
   it("trần 100 tin/ngày tính gộp với nhắn riêng thành viên", async () => {

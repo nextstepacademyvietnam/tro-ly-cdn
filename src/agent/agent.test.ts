@@ -130,6 +130,7 @@ describe("Trợ lý lập và duyệt nhiệm vụ", () => {
     const task = () => ({ id: 7, accountId: 1, title: "Hỏi cảm nhận", goal: "feedback", brief: "", target: { kind: "label", label: "Đã mua" }, samples: ["Chào {tên}"], maxTurns: 3, replyDays: 3, startAt: 0, status, skipped: [], createdAt, report: "", finishedAt: 0 });
     const fake = {
       findGroup: () => null,
+      recentNotes: () => [],
       draft: async (input: unknown) => (made.push(input), (createdAt = Date.now()), task()),
       approve: () => ((status = "dang_chay"), task()),
       cancel: () => ((status = "huy"), task()),
@@ -151,8 +152,26 @@ describe("Trợ lý lập và duyệt nhiệm vụ", () => {
     expect(JSON.stringify(msg.cards)).toMatch(/xem kế hoạch trước/);
   });
 
+  it("lệnh hỏng: viết lại câu trả lời theo kết quả thật, không báo đã làm xong; thẻ trong câu viết lại không chạy", async () => {
+    const bad = 'Em đã lên 2 nhiệm vụ rồi ạ.<lap_nhiem_vu ten="A" gui_toi="nhom" nhom="Nhóm lạ"><mau>Chào</mau></lap_nhiem_vu>';
+    const t = withTasks([bad, "Dạ chưa lập được, em không thấy nhóm **Nhóm lạ** ạ.<nho>không được ghi</nho>", bad, ""]);
+    const r = await t.agent.chat(input("nhắn nhóm lạ"));
+    expect(r.text).toBe("Dạ chưa lập được, em không thấy nhóm **Nhóm lạ** ạ.");
+    expect(t.fe.calls[1]!.messages.at(-1)!.content).toMatch(/không tìm thấy nhóm/);
+    expect(t.store.memories()).toEqual([]);
+    expect(t.made).toEqual([]);
+    // AI không viết lại được: dùng câu có sẵn, vẫn đúng sự thật.
+    expect((await t.agent.chat(input("nhắn lại đi"))).text).toMatch(/chưa làm được/);
+  });
+
+  it("trả lời qua Zalo không còn dấu sao", async () => {
+    const t = setup(["Có **42** tin ạ"]);
+    const r = await t.agent.chatFromZalo({ accountId: 1, thread: "me", text: "hôm nay", author: "Thảo", allAccounts: true });
+    expect(r.text).toBe("Có 42 tin ạ");
+  });
+
   it("duyệt chỉ khi chủ nói rõ, với kế hoạch có từ trước", async () => {
-    const t = withTasks(['<duyet_nhiem_vu ma="7"/>Dạ.', '<duyet_nhiem_vu ma="7"/>Dạ em chạy ạ.']);
+    const t = withTasks(['<duyet_nhiem_vu ma="7"/>Dạ.', "Dạ kế hoạch đang chờ duyệt.", '<duyet_nhiem_vu ma="7"/>Dạ em chạy ạ.']);
     t.made.push({});
     t.setCreated(Date.now() - 60_000);
     await t.agent.chat(input("kế hoạch thế nào em"));
@@ -306,7 +325,8 @@ describe("Trợ lý và mức tiềm năng khách", () => {
     ]);
     const made: unknown[] = [];
     (t.agent as unknown as { d: { tasks: unknown } }).d.tasks = {
-      draft: async (x: unknown) => (made.push(x), { id: 9, title: "Hỏi thăm khách nóng", target: (x as { target: unknown }).target, samples: [], goal: "hoi_tham", status: "cho_duyet" }),
+      draft: async (x: unknown) => (made.push(x), { id: 9, title: "Hỏi thăm khách nóng", target: (x as { target: unknown }).target, samples: [], goal: "hoi_tham", status: "cho_duyet", brief: "", skipped: [], startAt: 0, maxTurns: 3, replyDays: 3, createdAt: 0 }),
+      recentNotes: () => [],
       store: { list: () => [], progress: () => ({ total: 3 }) },
     };
     await t.agent.chat(input("nhắn hỏi thăm những khách Rất tiềm năng và Sẵn sàng mua chưa mua"));

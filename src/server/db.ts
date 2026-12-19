@@ -687,7 +687,18 @@ export function openDb(file = path.join(DATA_DIR, "tro-ly.sqlite")): DB {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   migrate(db);
+  ensureColumns(db);
   return db;
+}
+
+/**
+ * Cột thêm bằng cách xem bảng đã có chưa, không theo số phiên bản: có máy chạy bản thử nghiệm đã dùng số v32 cho việc
+ * khác, thêm cột bằng v32 mới thì máy đó bị bỏ qua.
+ */
+function ensureColumns(db: DB): void {
+  const cols = db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
+  // Tin được trích dẫn kèm tin này (JSON QuotedMessage).
+  if (!cols.some((c) => c.name === "quote")) db.exec("ALTER TABLE messages ADD COLUMN quote TEXT NOT NULL DEFAULT ''");
 }
 
 function migrate(db: DB): void {

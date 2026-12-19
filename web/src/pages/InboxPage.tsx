@@ -69,6 +69,8 @@ interface Message {
   created_at: number;
   /** Nhân viên gửi tin (đăng nhập bằng email công ty); "" = chủ máy. */
   actor?: string;
+  /** Tin cũ được trích dẫn lại trong tin này. */
+  quote?: { text: string; from: string };
   /** Ảnh / file khách gửi đã tải về máy. */
   attachment?: { kind: "image" | "file"; name: string; size: number; hasFile: boolean; hasText: boolean; error: string };
 }
@@ -791,6 +793,12 @@ function Thread({
           <div key={m.id} className={m.direction === "out" ? "msg me" : "msg"}>
             <div className="msg-bubble">
               {conversation.thread_type === "group" && m.direction === "in" && m.sender_name && <div className="msg-sender">{m.sender_name}</div>}
+              {m.quote && (
+                <div className="msg-quote">
+                  {m.quote.from && <strong>{m.quote.from}</strong>}
+                  <span>{m.quote.text}</span>
+                </div>
+              )}
               {m.attachment ? <AttachmentView id={m.id} a={m.attachment} /> : (m.text ?? <em title={m.kind}>{kindText(m.kind)}</em>)}
               <div className="msg-meta">
                 {m.kind === "scheduled" ? "Lịch hẹn · " : m.source === "ai" ? "Trợ lý · " : m.source === "owner" ? `${m.actor || "Bạn"} · ` : m.actor ? `Trợ lý, ${m.actor} duyệt · ` : ""}

@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Inbox } from "../channels/zalo/inbox.js";
-import { type InboundEvent, MessageBatcher, type ThreadType, isOwnerCommandChannel } from "../channels/zalo/protocol.js";
+import { type InboundEvent, MessageBatcher, type ThreadType, isOwnerCommandChannel, parseStoredQuote, quoteText } from "../channels/zalo/protocol.js";
 import type { ChatMessage, Engine } from "../engines/index.js";
 import type { ChatImage } from "../engines/types.js";
 import type { AssistantStore, Draft } from "./assistantStore.js";
@@ -326,6 +326,13 @@ export class Replier {
         if (showFile.has(i)) content += `\n<noi_dung_file ten="${a.name.replace(/"/g, "'")}">\n${a.text}\n</noi_dung_file>`;
         else if (a.error) content += ` (không đọc được: ${a.error})`;
       } else content = m.text ?? `[${m.kind.includes("photo") ? "ảnh" : /sticker|gif/i.test(m.kind) ? "sticker" : "nội dung không phải chữ"}]`;
+      // Khách trả lời kèm trích dẫn một tin cũ: cho AI thấy tin đó, không thì "ok anh" / "cái này" chẳng biết nói về gì.
+      const q = role === "user" ? parseStoredQuote(m.quote) : null;
+      if (q) {
+        const mine = q.ownerId === acc.ownId();
+        const whose = mine ? "bên bạn" : q.ownerId === m.sender_id ? "chính họ" : q.from || "người khác";
+        content = `[Trích dẫn tin cũ của ${whose}: "${quoteText(q).replace(/"/g, "'").slice(0, 800)}"]\n${content}`;
+      }
       if (isGroup && role === "user" && m.sender_name) content = `${m.sender_name}: ${content}`;
       const last = out[out.length - 1];
       if (last && last.role === role) {

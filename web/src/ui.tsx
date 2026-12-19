@@ -44,6 +44,12 @@ export function Popover({
   );
 }
 
+/** Chữ trợ lý viết: **đậm** và dòng "## tiêu đề" vẽ thành chữ đậm, còn lại giữ nguyên (không chèn HTML). */
+export function RichText({ text }: { text: string }) {
+  const parts = text.replace(/^#{1,6}\s+(.+)$/gm, (_, t: string) => `**${t.replace(/\*\*/g, "")}**`).split(/\*\*(?=\S)([^\n]+?)\*\*/g);
+  return <>{parts.map((p, i) => (i % 2 ? <strong key={i}>{p}</strong> : p))}</>;
+}
+
 /** Hai chữ đầu của tên: "Vũ Hiếu - Coach Duy" → "VH". */
 export function initials(name: string): string {
   const words = name.replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);

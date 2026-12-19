@@ -214,6 +214,8 @@
 .msg.me .msg-bubble { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
 .msg-meta { margin-top: 2px; font-size: 12px; color: var(--muted); }
 .msg.me .msg-meta { color: inherit; }
+.msg-quote { display: flex; flex-direction: column; margin-bottom: 6px; padding: 4px 0 4px 10px; border-left: 3px solid currentColor; font-size: 13px; opacity: 0.85; }
+.msg-quote span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .msg-sender { font-size: 12px; font-weight: 500; color: var(--muted); }
 .ib-compose { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--border-strong); background: var(--surface); }
 .task-card {

@@ -9,6 +9,12 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+### Sửa
+- **Nhắn lại khách trong vòng 3 ngày được rồi**: khách bạn gọi đích danh (tên, số điện thoại) thì trợ lý luôn lập kế hoạch, chỉ ghi chú nếu khách vừa nhận tin. Gửi theo nhóm, nhãn, bộ lọc thì vẫn bỏ người vừa nhận tin, nhưng thẻ kế hoạch có nút **Gửi cả những người này**. Vẫn chờ bạn duyệt rồi mới gửi.
+- **Trợ lý báo đúng kết quả**: việc nào làm không được thì trợ lý nói rõ là chưa làm được và vì sao, không còn báo "đã lên nhiệm vụ" trong khi bị lỗi.
+- **Thấy tin khách trích dẫn**: khách trả lời kèm một tin cũ thì Hộp thư hiện cả tin cũ đó, và trợ lý đọc được để trả lời đúng ý (áp dụng cho tin nhận từ bản này).
+- Chữ đậm trong câu trả lời của trợ lý hiện đúng là chữ đậm, không còn dấu ** ở hai đầu; tin gửi qua Zalo thì bỏ dấu này.
+
 ## [0.8.0] - 2026-12-10
 
 ### Mới

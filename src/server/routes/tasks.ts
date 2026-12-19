@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { TaskService } from "../../tasks/service.js";
+import { RECENT_REASON, TaskService } from "../../tasks/service.js";
 import type { Task } from "../../tasks/store.js";
 
 /**
@@ -13,6 +13,9 @@ export function registerTaskRoutes(app: FastifyInstance, d: { tasks: TaskService
     accountName: d.accountName(t.accountId),
     targetText: TaskService.targetText(t.target),
     progress: d.tasks.store.progress(t.id),
+    /** Người bị bỏ vì vừa nhận tin: kế hoạch chờ duyệt có nút gửi cả những người này. */
+    recentSkipped: t.status === "cho_duyet" ? (t.skipped.find((s) => s.reason === RECENT_REASON)?.count ?? 0) : 0,
+    recentNotes: d.tasks.recentNotes(t),
   });
   const own = (req: FastifyRequest, id: number): Task => {
     const t = d.tasks.store.get(id);
@@ -53,6 +56,7 @@ export function registerTaskRoutes(app: FastifyInstance, d: { tasks: TaskService
       }
     });
   act("approve", (id) => d.tasks.approve(id));
+  act("include-recent", (id) => d.tasks.includeRecent(id));
   act("pause", (id) => d.tasks.pause(id));
   act("resume", (id) => d.tasks.resume(id));
   act("cancel", (id) => d.tasks.cancel(id));
