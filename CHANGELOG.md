@@ -9,6 +9,8 @@ phải làm, hoặc thay đổi cần biết trước) thì thanh báo cập nh�
 
 ## [Chưa phát hành]
 
+## [0.8.1] - 2026-12-19
+
 ### Sửa
 - **Nhắn lại khách trong vòng 3 ngày được rồi**: khách bạn gọi đích danh (tên, số điện thoại) thì trợ lý luôn lập kế hoạch, chỉ ghi chú nếu khách vừa nhận tin. Gửi theo nhóm, nhãn, bộ lọc thì vẫn bỏ người vừa nhận tin, nhưng thẻ kế hoạch có nút **Gửi cả những người này**. Vẫn chờ bạn duyệt rồi mới gửi.
 - **Trợ lý báo đúng kết quả**: việc nào làm không được thì trợ lý nói rõ là chưa làm được và vì sao, không còn báo "đã lên nhiệm vụ" trong khi bị lỗi.
