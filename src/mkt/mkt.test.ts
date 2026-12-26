@@ -12,7 +12,7 @@ import { summarize } from "./summary.js";
 const PAGE = "111";
 
 /** Graph API giả: một trang, 2 bài trong khoảng, 1 bài cũ có bình luận mới; bình luận của trang phải bị bỏ. */
-function fakeGraph(opts: { tokenError?: boolean } = {}) {
+function fakeGraph(opts: { tokenError?: boolean; viewsDown?: boolean } = {}) {
   const calls: string[] = [];
   const f = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
@@ -27,6 +27,12 @@ function fakeGraph(opts: { tokenError?: boolean } = {}) {
     }
     if (p === "me") return json({ id: PAGE, name: "Coach Duy Nguyễn" });
     if (p === PAGE) return json({ name: "Coach Duy Nguyễn", followers_count: 15230 });
+    if (p === `${PAGE}/insights` && opts.viewsDown) {
+      // Sự cố thật của Meta 14/12/2026: lượt xem báo lỗi 2, tương tác trả 0 giả, theo dõi vẫn đúng.
+      const metric = url.searchParams.get("metric")!;
+      if (metric.includes("page_media_view")) return json({ error: { message: "An unexpected error has occurred.", code: 2 } }, 500);
+      return json({ data: [{ name: metric, values: [{ end_time: "2026-11-09T08:00:00+0000", value: metric === "page_daily_follows" ? 7 : 0 }] }] });
+    }
     if (p === `${PAGE}/insights`) {
       // end_time của Meta: nhãn ngày = 10 ký tự đầu.
       const vals = (base: number) => [
@@ -44,6 +50,7 @@ function fakeGraph(opts: { tokenError?: boolean } = {}) {
         ],
       });
     }
+    if (p.endsWith("/insights") && opts.viewsDown) return json({ data: [{ values: [{ value: 0 }] }] });
     if (p.endsWith("/insights")) return json({ data: [{ values: [{ value: p.startsWith("p1") ? 777 : 12 }] }] });
     if (p === "p1/comments")
       return json({ data: [{ created_time: "2026-11-09T18:40:00+0000", from: { id: "khach" } }, { created_time: "2026-11-09T19:00:00+0000", from: { id: PAGE } }] });
@@ -109,6 +116,49 @@ describe("MktRunner + tổng hợp", () => {
     expect(store.connection("facebook")).toMatchObject({ status: "ok", dataUntil: "2026-11-10" });
     expect(store.topPosts({ from: "2026-11-01", to: "2026-11-10" })[0]).toMatchObject({ postId: "p1", views: 777 });
   });
+
+  it("các lần sau lấy lại 30 ngày; máy tắt lâu hơn thì lấy bù từ trước lần cuối, tối đa 120 ngày", async () => {
+    const sinceAfter = async (pulledAt: string) => {
+      const { f, calls } = fakeGraph();
+      const { store, runner } = setup(f);
+      store.save("facebook", { pulledAt: Date.parse(pulledAt) });
+      await runner.pull("facebook");
+      return /since=([\d-]+)/.exec(calls.find((c) => c.includes("/insights?metric=page_media_view"))!)![1];
+    };
+    expect(await sinceAfter("2026-11-09T23:00:00Z")).toBe("2026-10-11");
+    expect(await sinceAfter("2026-09-20T05:00:00Z")).toBe("2026-09-13");
+    expect(await sinceAfter("2026-01-01T05:00:00Z")).toBe("2026-07-13");
+  });
+
+  it("một lượt không đọc được số của bài thì giữ số cũ", () => {
+    const { store } = setup(fakeGraph().f);
+    const post = { kind: "facebook" as const, postId: "p1", day: "2026-11-09", title: "Bài", url: "https://fb/p1", views: 777, comments: 2, reactions: 9 };
+    store.upsertPosts([post]);
+    store.upsertPosts([{ ...post, views: null, comments: 3 }]);
+    expect(store.topPosts({ from: "2026-11-01", to: "2026-11-10" })[0]).toMatchObject({ views: 777, comments: 3, reactions: 9 });
+  });
+
+  it("Meta lỗi riêng lượt xem: vẫn lấy phần còn lại, giữ số cũ, không nhận số 0 giả, thử lại sau một giờ", async () => {
+    const { store, runner } = setup(fakeGraph().f);
+    await runner.pull("facebook");
+    let now = Date.parse("2026-11-10T05:00:00Z");
+    const down = fakeGraph({ viewsDown: true });
+    const notes: string[] = [];
+    const r2 = new MktRunner(store, { fetch: down.f, now: () => now, notify: (t) => notes.push(t) });
+    await r2.pull("facebook");
+    const day = (m: string) => store.daily("2026-11-09", "2026-11-09", ["facebook"]).find((r) => r.metric === m)?.value;
+    expect([day("views"), day("engagement"), day("follows")]).toEqual([1000, 50, 7]);
+    expect(store.topPosts({ from: "2026-11-01", to: "2026-11-10" })[0]).toMatchObject({ postId: "p1", views: 777, comments: 2 });
+    expect(store.connection("facebook")).toMatchObject({ status: "ok", error: expect.stringContaining("lượt xem"), dataUntil: "2026-11-10" });
+    expect(notes).toEqual([]);
+    const n = down.calls.length;
+    now += 30 * 60_000;
+    await r2.retryFailed();
+    expect(down.calls.length).toBe(n);
+    now += 31 * 60_000;
+    await new MktRunner(store, { fetch: fakeGraph().f, now: () => now }).retryFailed();
+    expect(store.connection("facebook")).toMatchObject({ status: "ok", error: "" });
+  }, 60_000);
 
   it("token hết hạn: báo lỗi nối lại, ghi chuông một lần", async () => {
     const { f } = fakeGraph({ tokenError: true });
@@ -201,6 +251,100 @@ describe("YouTube", () => {
     const { cleanToken } = await import("../server/routes/mkt.js");
     expect(cleanToken('META_PAGE_ACCESS_TOKEN="EAAGabc123"\n')).toBe("EAAGabc123");
     expect(cleanToken("  Bearer EAAG abc  ")).toBe("EAAGabc");
+  });
+});
+
+/** Máy chủ TikTok giả: cấp quyền, làm mới khoá (có đổi khoá dài hạn), trả số theo ngày và danh sách video hai trang. */
+function fakeTikTok(opts: { refreshError?: boolean } = {}) {
+  const calls: { path: string; body: string; auth: string | null }[] = [];
+  const f = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const body = String(init?.body ?? "");
+    calls.push({ path: url.pathname, body, auth: new Headers(init?.headers).get("authorization") });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url.pathname.endsWith("/register")) return json({ client_id: "cid" }, 201);
+    if (url.pathname.endsWith("/token")) {
+      const q = new URLSearchParams(body);
+      if (q.get("grant_type") === "refresh_token" && opts.refreshError) return json({ error: "invalid_grant" }, 400);
+      return json({ access_token: "at-moi", expires_in: 86400, refresh_token: "rt-moi" });
+    }
+    const rpc = JSON.parse(body) as { id?: number; method: string; params: { name?: string; arguments?: { cursor?: number } } };
+    if (rpc.method === "notifications/initialized") return new Response("", { status: 202 });
+    if (rpc.method === "initialize") return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: {} }), { headers: { "mcp-session-id": "ss" } });
+    const data =
+      rpc.params.name === "account_user_get"
+        ? {
+            username: "coachduy",
+            display_name: "Coach Duy Nguyễn",
+            followers_count: 5000,
+            metrics: [
+              { date: "2026-11-09", video_views: 0, comments: 0, likes: 0, shares: 0, followers_count: 0 }, // chưa có số
+              { date: "2026-11-07", video_views: 1200, comments: 4, likes: 60, shares: 2, followers_count: 4990 },
+              { date: "2026-11-06", video_views: 700, comments: 1, likes: 20, shares: 0, followers_count: 4981 },
+              { date: "2026-11-08", video_views: 900, comments: 0, likes: 41, shares: 1, followers_count: 4989 },
+            ],
+          }
+        : rpc.params.arguments?.cursor === undefined
+          ? {
+              videos: [
+                { item_id: "ghim", create_time: Date.parse("2026-01-01T00:00:00Z") / 1000, caption: "Video ghim cũ", share_url: "https://www.tiktok.com/@c/video/ghim", video_views: 99999 },
+                { item_id: "v1", create_time: Date.parse("2026-11-07T18:00:00Z") / 1000, caption: "Bài mới", share_url: "https://www.tiktok.com/@c/video/v1?utm=x", video_views: 800, likes: 30, comments: 2 },
+              ],
+              has_more: true,
+              cursor: 111,
+            }
+          : { videos: [{ item_id: "cu", create_time: Date.parse("2026-10-01T00:00:00Z") / 1000, caption: "Cũ" }], has_more: true, cursor: 222 };
+    const msg = { jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify({ code: 0, message: "OK", data }) }] } };
+    return new Response(`event: message\ndata: ${JSON.stringify(msg)}\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
+
+describe("TikTok", () => {
+  const secret = { clientId: "cid", accessToken: "at-cu", accessExpiresAt: 0, refreshToken: "rt-cu" };
+
+  it("lấy số: chỉ ghi ngày TikTok có trả, theo dõi ròng, bỏ video cũ kể cả video ghim, dừng khi hết khoảng", async () => {
+    const { ttPull } = await import("./connectors/tiktok.js");
+    const { f, calls } = fakeTikTok();
+    const saved: { refreshToken: string }[] = [];
+    const r = await ttPull(f, secret, (s) => saved.push(s), "2026-11-07", Date.parse("2026-11-09T23:00:00Z")); // 06:00 ngày 10 giờ VN
+    expect(saved).toEqual([expect.objectContaining({ accessToken: "at-moi", refreshToken: "rt-moi" })]); // khoá dài hạn đổi thì phải lưu
+    expect(r.daily.views).toEqual([["2026-11-07", 1200], ["2026-11-08", 900]]);
+    expect(r.daily.follows).toEqual([["2026-11-07", 9], ["2026-11-08", -1]]);
+    expect(r.daily.followers).toEqual([["2026-11-07", 4990], ["2026-11-08", 4989], ["2026-11-10", 5000]]);
+    const asked = JSON.parse(calls.find((c) => c.body.includes('"account_user_get"'))!.body).params.arguments;
+    expect(asked).toMatchObject({ start_date: "2026-11-06", end_date: "2026-11-08" }); // giờ UTC vẫn là ngày 9
+    expect(Object.fromEntries(r.daily.posts!)).toMatchObject({ "2026-11-08": 1, "2026-11-07": 0 }); // 18:00 UTC ngày 7 = ngày 8 giờ VN
+    expect(r.posts).toEqual([expect.objectContaining({ postId: "v1", day: "2026-11-08", url: "https://www.tiktok.com/@c/video/v1", views: 800, comments: 2, reactions: 30 })]);
+    expect(r).toMatchObject({ name: "Coach Duy Nguyễn", dataUntil: "2026-11-08" });
+    expect(calls.filter((c) => c.body.includes("account_user_post_list_get"))).toHaveLength(2);
+    expect(calls.filter((c) => c.auth).every((c) => c.auth === "Bearer at-moi")).toBe(true);
+  });
+
+  it("khoá dài hạn hết hạn thì báo nối lại; không gọi được công cụ ngoài danh sách chỉ đọc", async () => {
+    const { TtClient, ttPull } = await import("./connectors/tiktok.js");
+    const { f } = fakeTikTok({ refreshError: true });
+    await expect(ttPull(f, secret, () => undefined, "2026-11-01", Date.now())).rejects.toMatchObject({ needsReconnect: true });
+    await expect(new TtClient(f, "at").call("video_publish", {})).rejects.toThrow(/chỉ đọc/);
+  });
+
+  it("đăng nhập từ app: callback đổi mã ra khoá, lưu mã hoá rồi lấy số luôn", async () => {
+    const { f } = fakeTikTok();
+    const db = openDb(":memory:");
+    const app = await buildApp({ db, box: new SecretBox(crypto.randomBytes(32)), mktFetch: f, mkt: true });
+    const setup = await app.inject({ method: "POST", url: "/api/setup", payload: { username: "quantri", password: "matkhau123" } });
+    const cookie = String(setup.headers["set-cookie"]).split(";")[0]!;
+    expect((await app.inject({ url: "/api/mkt/tiktok/login" })).statusCode).toBe(401);
+    const login = (await app.inject({ url: "/api/mkt/tiktok/login", headers: { cookie } })).json() as { url: string; redirect: string };
+    const u = new URL(login.url);
+    expect(u.searchParams.get("redirect_uri")).toBe(login.redirect);
+    expect(u.searchParams.get("scope")).not.toMatch(/publish|manage|upload/);
+    expect((await app.inject({ url: "/api/mkt/oauth/tiktok/callback?code=x&state=gia" })).headers.location).toContain("tt=loi");
+    const cb = await app.inject({ url: `/api/mkt/oauth/tiktok/callback?code=x&state=${u.searchParams.get("state")}` });
+    expect(cb.headers.location).toContain("tt=ok");
+    await expect.poll(async () => (await app.inject({ url: "/api/mkt/connections", headers: { cookie } })).json().connections.find((c: { kind: string }) => c.kind === "tiktok")).toMatchObject({ available: true, status: "ok", label: "Coach Duy Nguyễn", running: false });
+    expect(JSON.stringify(db.prepare("SELECT * FROM mkt_connections").all())).not.toContain("rt-moi");
+    await app.close();
   });
 });
 

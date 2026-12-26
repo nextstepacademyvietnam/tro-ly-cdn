@@ -87,9 +87,11 @@ export class MktStore {
   }
 
   /** Ghi số theo ngày; giá trị null thì xoá ô đó (ngày chưa có số để trống, không ghi 0). */
-  putDaily(kind: MktKind, metric: string, rows: [day: string, value: number | null][], now = Date.now()) {
+  putDaily(kind: MktKind, metric: string, rows: [day: string, value: number | null][], now = Date.now(), opts: { keepOverZero?: boolean } = {}) {
     const up = this.db.prepare(
-      "INSERT INTO mkt_daily (kind, metric, day, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, metric, day) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      "INSERT INTO mkt_daily (kind, metric, day, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, metric, day) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at" +
+        // Ngày đã có số mà nền tảng trả 0 thì là trục trặc phía họ: giữ số cũ.
+        (opts.keepOverZero ? " WHERE NOT (excluded.value = 0 AND value > 0)" : ""),
     );
     const del = this.db.prepare("DELETE FROM mkt_daily WHERE kind = ? AND metric = ? AND day = ?");
     this.db.exec("BEGIN");
@@ -112,11 +114,12 @@ export class MktStore {
     return kinds ? rows.filter((r) => kinds.includes(r.kind)) : rows;
   }
 
+  /** Lượt này không đọc được số của một bài (nền tảng lỗi tạm) thì giữ số cũ; lượt xem không bao giờ tụt về 0 nên 0 cũng coi là lỗi. */
   upsertPosts(posts: PostRow[], now = Date.now()) {
     const st = this.db.prepare(
       `INSERT INTO mkt_posts (kind, post_id, day, title, url, views, comments, reactions, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(kind, post_id) DO UPDATE SET day = excluded.day, title = excluded.title, url = excluded.url,
-         views = excluded.views, comments = excluded.comments, reactions = excluded.reactions, updated_at = excluded.updated_at`,
+         views = CASE WHEN excluded.views IS NULL OR (excluded.views = 0 AND views > 0) THEN views ELSE excluded.views END, comments = COALESCE(excluded.comments, comments), reactions = COALESCE(excluded.reactions, reactions), updated_at = excluded.updated_at`,
     );
     this.db.exec("BEGIN");
     try {

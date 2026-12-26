@@ -5,11 +5,12 @@ import { type FbPage, fbAuthUrl, fbExchangeCode, fbPages, fbResolveToken } from 
 import { NAMES, type MktRunner } from "../../mkt/runner.js";
 import { DEFAULT_RULES, type LeadRules, PancakeError, pancakeCheck } from "../../mkt/connectors/pancake.js";
 import { googleAuthUrl, googleExchange, googleAccessToken, parseClientJson, pkcePair, ytChannel } from "../../mkt/connectors/youtube.js";
+import { ttAuthUrl, ttExchange, ttRegister } from "../../mkt/connectors/tiktok.js";
 import { type MktStore, isMktKind } from "../../mkt/store.js";
 import { SUM_METRICS, dailyTable, summarize } from "../../mkt/summary.js";
 
 /** Nền tảng đã làm trong bản này; các nền tảng khác hiện "Sắp có" trên màn Kết nối. */
-const AVAILABLE = new Set(["facebook", "youtube", "pancake"]);
+const AVAILABLE = new Set(["facebook", "youtube", "tiktok", "pancake"]);
 const TTL_MS = 15 * 60_000;
 
 export interface MktDeps {
@@ -25,7 +26,7 @@ export function registerMktRoutes(app: FastifyInstance, deps: MktDeps) {
   const { store, runner } = deps;
   const f = deps.fetch ?? fetch;
   // Mã chống giả cho lần đăng nhập (state) và danh sách trang chờ chọn: chỉ giữ trong bộ nhớ, 15 phút.
-  const states = new Map<string, { at: number; redirect: string; provider: "facebook" | "youtube"; verifier?: string }>();
+  const states = new Map<string, { at: number; redirect: string; provider: "facebook" | "youtube" | "tiktok"; verifier?: string; clientId?: string }>();
   const pending = new Map<string, { at: number; pages: FbPage[] }>();
   const sweep = () => {
     const now = Date.now();
@@ -201,6 +202,38 @@ export function registerMktRoutes(app: FastifyInstance, deps: MktDeps) {
       return back({ yt: "ok" });
     } catch (err) {
       return back({ yt: "loi", tb: (err as Error).message });
+    }
+  });
+
+  // ---------- TikTok (không cần app nhà phát triển: app tự đăng ký với TikTok mỗi lần đăng nhập) ----------
+  app.get("/api/mkt/tiktok/login", async (req, reply) => {
+    sweep();
+    const redirect = `${origin(req)}${MKT_PUBLIC_PREFIX}tiktok/callback`;
+    try {
+      const clientId = await ttRegister(f, redirect);
+      const state = crypto.randomBytes(16).toString("hex");
+      const { verifier, challenge } = pkcePair();
+      states.set(state, { at: Date.now(), redirect, provider: "tiktok", verifier, clientId });
+      return { url: ttAuthUrl(clientId, redirect, state, challenge), redirect };
+    } catch (err) {
+      return bad(reply, `Chưa mở được trang đăng nhập TikTok: ${(err as Error).message}`);
+    }
+  });
+
+  app.get<{ Querystring: { code?: string; state?: string; error?: string; error_description?: string } }>(`${MKT_PUBLIC_PREFIX}tiktok/callback`, async (req, reply) => {
+    sweep();
+    const back = (params: Record<string, string>) => reply.redirect(`/?${new URLSearchParams({ trang: "mkt-ketnoi", ...params })}`);
+    const st = req.query.state ? states.get(req.query.state) : undefined;
+    if (!st || st.provider !== "tiktok") return back({ tt: "loi", tb: "Phiên đăng nhập đã hết hạn, bấm Đăng nhập TikTok lại" });
+    states.delete(req.query.state!);
+    if (!req.query.code) return back({ tt: "loi", tb: req.query.error === "access_denied" ? "Bạn chưa cho phép app đọc số liệu" : (req.query.error_description ?? req.query.error ?? "TikTok không trả mã đăng nhập") });
+    try {
+      const secret = await ttExchange(f, st.clientId!, st.redirect, req.query.code, st.verifier!);
+      store.save("tiktok", { status: "ok", error: "", secret: { ...secret }, connectedAt: Date.now(), pulledAt: 0 });
+      void runner.pull("tiktok").catch(() => undefined);
+      return back({ tt: "ok" });
+    } catch (err) {
+      return back({ tt: "loi", tb: (err as Error).message });
     }
   });
 

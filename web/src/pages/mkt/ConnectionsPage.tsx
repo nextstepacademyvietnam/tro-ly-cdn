@@ -18,6 +18,7 @@ export function ConnectionsPage() {
   const { data, load } = useConnections();
   const [fbOpen, setFbOpen] = useState(false);
   const [ytOpen, setYtOpen] = useState(false);
+  const [ttOpen, setTtOpen] = useState(false);
   const [pcOpen, setPcOpen] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [pick, setPick] = useState<{ pending: string; pages: { id: string; name: string }[] } | null>(null);
@@ -27,9 +28,12 @@ export function ConnectionsPage() {
     const q = new URLSearchParams(location.search);
     const fb = q.get("fb");
     const yt = q.get("yt");
+    const tt = q.get("tt");
+    if (tt === "ok") setNotice({ ok: true, text: "Đã đăng nhập TikTok. App đang lấy số 60 ngày gần nhất (TikTok trễ 1–2 ngày)." });
+    if (tt === "loi") setNotice({ ok: false, text: `Chưa nối được TikTok: ${q.get("tb") ?? "lỗi không rõ"}` });
     if (yt === "ok") setNotice({ ok: true, text: "Đã nối YouTube. App đang lấy số 120 ngày gần nhất (YouTube trễ khoảng 3 ngày)." });
     if (yt === "loi") setNotice({ ok: false, text: `Chưa nối được YouTube: ${q.get("tb") ?? "lỗi không rõ"}` });
-    if (!fb && !yt) return;
+    if (!fb && !yt && !tt) return;
     if (fb === "ok") setNotice({ ok: true, text: "Đã nối Facebook. App đang lấy số 120 ngày gần nhất, mất khoảng một phút." });
     if (fb === "loi") setNotice({ ok: false, text: `Chưa nối được Facebook: ${q.get("tb") ?? "lỗi không rõ"}` });
     if (fb === "chon" && q.get("ma")) {
@@ -77,7 +81,7 @@ export function ConnectionsPage() {
         {order.map((k) => {
           const c = data.connections.find((x) => x.kind === k)!;
           return (
-            <ConnCard key={k} c={c} onConnect={() => (k === "facebook" ? setFbOpen(true) : k === "youtube" ? setYtOpen(true) : k === "pancake" ? setPcOpen(true) : undefined)} onRefresh={() => refresh(k)} onDisconnect={() => disconnect(c)} />
+            <ConnCard key={k} c={c} onConnect={() => (k === "facebook" ? setFbOpen(true) : k === "youtube" ? setYtOpen(true) : k === "tiktok" ? setTtOpen(true) : k === "pancake" ? setPcOpen(true) : undefined)} onRefresh={() => refresh(k)} onDisconnect={() => disconnect(c)} />
           );
         })}
       </div>
@@ -134,6 +138,7 @@ export function ConnectionsPage() {
         />
       )}
       {ytOpen && <YouTubeDialog conn={data.connections.find((c) => c.kind === "youtube")!} onClose={() => setYtOpen(false)} />}
+      {ttOpen && <TikTokDialog onClose={() => setTtOpen(false)} />}
       {pick && (
         <PagePicker
           pick={pick}
@@ -190,6 +195,9 @@ function ZaloMatchProgress() {
   );
 }
 
+/** Khoá hỏng thì phải đăng nhập lại; còn nền tảng trục trặc thì chỉ cần lấy lại số. */
+const needsLogin = (c: Conn) => /Nối lại|Chưa /.test(c.error ?? "");
+
 function ConnCard({ c, onConnect, onRefresh, onDisconnect }: { c: Conn; onConnect: () => void; onRefresh: () => void; onDisconnect: () => void }) {
   const badge =
     c.status === "ok" ? <span className="badge mkt-badge ok">Đã nối</span> : c.status === "error" ? <span className="badge mkt-badge bad">Lỗi</span> : <span className="badge mkt-badge off">{c.available ? "Chưa nối" : "Sắp có"}</span>;
@@ -211,7 +219,7 @@ function ConnCard({ c, onConnect, onRefresh, onDisconnect }: { c: Conn; onConnec
           </div>
         </div>
       </div>
-      {c.status === "error" && <div className="mkt-err-box">{c.error}</div>}
+      {c.status !== "off" && c.error && <div className="mkt-err-box">{c.error}</div>}
       {c.kind === "pancake" && c.status !== "off" && <ZaloMatchProgress />}
       <div className="row">
         {!c.available ? null : c.status === "off" ? (
@@ -221,7 +229,7 @@ function ConnCard({ c, onConnect, onRefresh, onDisconnect }: { c: Conn; onConnec
           </button>
         ) : (
           <>
-            {c.status === "error" ? (
+            {c.status === "error" && needsLogin(c) ? (
               <button type="button" className="primary" onClick={onConnect}>
                 <Plug aria-hidden />
                 Nối lại
@@ -519,6 +527,55 @@ function YouTubeDialog({ conn, onClose }: { conn: Conn; onClose: () => void }) {
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function TikTokDialog({ onClose }: { onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const login = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ url: string }>("/api/mkt/tiktok/login");
+      location.href = r.url;
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-body card mkt-dialog" role="dialog" aria-label="Kết nối TikTok" onClick={(e) => e.stopPropagation()}>
+        <div className="row between">
+          <h2>Kết nối TikTok</h2>
+          <button type="button" className="icon-only" onClick={onClose} aria-label="Đóng">
+            <X aria-hidden />
+          </button>
+        </div>
+        <div className="form-scroll stack">
+          <ol className="mkt-steps small">
+            <li>
+              Trên trình duyệt này, vào{" "}
+              <a href="https://www.tiktok.com/login/qrcode" target="_blank" rel="noreferrer">
+                tiktok.com <ExternalLink className="icon-inline" aria-hidden />
+              </a>{" "}
+              và đăng nhập <b>chính tài khoản của kênh</b>. Cách nhanh nhất: lấy điện thoại đang đăng nhập kênh quét mã QR.
+            </li>
+            <li>
+              Bấm nút dưới, kiểm tra đúng tên kênh rồi bấm <b>Tiếp tục</b> trong vài phút. Để lâu TikTok báo lỗi "Invalid OAuth state": quay lại đây bấm lại.
+            </li>
+            <li>App chỉ xin quyền đọc số liệu, không đăng bài và không trả lời bình luận. Khoảng một năm TikTok sẽ yêu cầu đăng nhập lại.</li>
+          </ol>
+          {error && <div className="notice bad small">{error}</div>}
+          <div className="row">
+            <button type="button" className="primary" onClick={login} disabled={busy}>
+              {busy ? "Đang mở TikTok…" : "Đăng nhập TikTok"}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

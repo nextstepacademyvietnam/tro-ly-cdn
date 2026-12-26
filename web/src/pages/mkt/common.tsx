@@ -295,7 +295,7 @@ export function ChannelCard({ ch, conn, onDetail, onConnect }: { ch?: ChannelSum
           <ChevronRight aria-hidden />
         </button>
       </div>
-      {conn.status === "error" && <div className="mkt-err-box">{conn.error}</div>}
+      {conn.error && <div className="mkt-err-box">{conn.error}</div>}
       <div className="mkt-ch-nums">
         {metrics.map(([m, l]) => (
           <div key={m}>

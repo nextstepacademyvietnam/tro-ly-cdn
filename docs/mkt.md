@@ -18,6 +18,7 @@ Vì khách không thấy mục này, **đừng ghi thay đổi của MKT vào `C
 - Tổng quan số marketing theo kỳ (hôm qua, 7 ngày, 30 ngày, tháng này) so với kỳ trước, thẻ từng kênh. Màn Kênh có bảng từng ngày, top bài và xuất CSV.
 - **Fanpage Facebook**: đăng nhập bằng app Meta của chính mình, hoặc dán token có sẵn. Mỗi sáng 06:00 app lấy lượt xem, tương tác, bình luận, bài đăng và người theo dõi. Lần nối đầu lấy lùi 120 ngày.
 - **Kênh YouTube**: tải file JSON client của Google Cloud rồi đăng nhập Google của chủ kênh. App lấy lượt xem, bình luận, lượt thích, phút xem, đăng ký mới và video đăng (chỉ video công khai). YouTube trễ khoảng 3 ngày, nên ngày chưa có số để trống.
+- **TikTok**: đăng nhập bằng chính tài khoản của kênh, không cần app nhà phát triển. App lấy lượt xem, bình luận, lượt thích, chia sẻ, người theo dõi và video đăng. TikTok chỉ cho lùi 60 ngày, trễ 1–2 ngày, lượt xem gồm cả từ quảng cáo, và yêu cầu đăng nhập lại khoảng một năm một lần.
 - **Pancake CRM**: nhập API key và Shop ID.
   - App đếm lead theo nguồn và đếm lead là founder.
   - Tổng lead khử trùng theo số điện thoại trên cả bảng lead và bảng workshop.
@@ -26,5 +27,6 @@ Vì khách không thấy mục này, **đừng ghi thay đổi của MKT vào `C
 
 ## Lưu ý
 
+- Meta trục trặc một chỉ số (đã gặp 14/12/2026 với lượt xem) thì app vẫn lấy các số còn lại, giữ số cũ của phần hỏng và tự thử lại mỗi giờ. Lúc đó Meta còn trả số 0 giả, nên app không cho 0 đè lên ngày hoặc bài đã có lượt xem.
 - Bình luận Facebook chỉ đếm bình luận của khách. App bỏ mọi câu trả lời của trang, kể cả câu trang tự gõ, nên số thấp hơn số bộ script cũ ghi vào Sheet.
-- Chưa có: TikTok, quảng cáo Meta, đổ số vào Google Sheet.
+- Chưa có: quảng cáo Meta, đổ số vào Google Sheet.

@@ -21,6 +21,7 @@ const INSIGHT_METRICS: Record<string, string> = {
   page_views_total: "page_views",
   page_daily_follows: "follows",
 };
+const METRIC_LABEL: Record<string, string> = { page_media_view: "lượt xem", page_post_engagements: "tương tác", page_views_total: "lượt xem trang cá nhân", page_daily_follows: "theo dõi mới" };
 /** Bài cũ hơn khoảng lấy số bao nhiêu ngày vẫn quét bình luận (bình luận mới trên bài cũ). */
 const COMMENT_LOOKBACK_DAYS = 60;
 const MAX_POSTS = 300;
@@ -39,6 +40,9 @@ export class GraphError extends Error {
     return this.code === 190 || this.code === 102 || this.code === 10 || this.code === 200;
   }
 }
+
+/** Meta trục trặc tạm thời (không phải lỗi quyền hay giới hạn lượt gọi). */
+const isOutage = (err: unknown) => err instanceof GraphError && (err.code === 1 || err.code === 2 || err.code === undefined);
 
 async function graph<T>(f: Fetch, pathOrUrl: string, params: Record<string, string> = {}): Promise<T> {
   const url = pathOrUrl.startsWith("http") ? pathOrUrl : `${GRAPH}/${pathOrUrl}?${new URLSearchParams(params)}`;
@@ -113,6 +117,8 @@ export interface FbPull {
   pageName: string;
   /** Ngày mới nhất có lượt xem. */
   dataUntil: string;
+  /** Nhóm số Meta đang lỗi nên lượt này không lấy (rỗng = lấy đủ). */
+  missing: string[];
 }
 
 export async function fbPull(f: Fetch, page: { id: string; token: string }, since: string, today: string): Promise<FbPull> {
@@ -122,16 +128,29 @@ export async function fbPull(f: Fetch, page: { id: string; token: string }, sinc
   // 1. Insights theo ngày, mỗi lần tối đa 90 ngày (Graph giới hạn 93).
   const daily: Record<string, [string, number | null][]> = {};
   for (const m of Object.values(INSIGHT_METRICS)) daily[m] = [];
+  const failed = new Set<string>();
   for (let start = since; start <= today; start = addDays(start, 90)) {
     const end = addDays(start, 90) < addDays(today, 1) ? addDays(start, 90) : addDays(today, 1);
-    const r = await graph<{ data?: { name: string; values?: { end_time?: string; value?: unknown }[] }[] }>(f, `${page.id}/insights`, {
-      metric: Object.keys(INSIGHT_METRICS).join(","),
-      period: "day",
-      since: start,
-      until: end,
-      access_token: tok,
-    });
-    for (const entry of r.data ?? []) {
+    type Insights = { data?: { name: string; values?: { end_time?: string; value?: unknown }[] }[] };
+    const ask = (metric: string) => graph<Insights>(f, `${page.id}/insights`, { metric, period: "day", since: start, until: end, access_token: tok });
+    let entries: NonNullable<Insights["data"]> = [];
+    const names = Object.keys(INSIGHT_METRICS);
+    try {
+      entries = (await ask(names.join(","))).data ?? [];
+    } catch (err) {
+      // Một chỉ số hỏng là Meta trả lỗi cả cụm: hỏi riêng từng chỉ số để vẫn lấy được phần còn tốt.
+      if (!isOutage(err)) throw err;
+      for (const name of names) {
+        try {
+          entries.push(...((await ask(name)).data ?? []).filter((e) => e.name === name));
+        } catch (e) {
+          if (!isOutage(e)) throw e;
+          failed.add(name);
+        }
+      }
+      if (failed.size === names.length) throw err;
+    }
+    for (const entry of entries) {
       const metric = INSIGHT_METRICS[entry.name];
       if (!metric) continue;
       for (const v of entry.values ?? []) {
@@ -142,6 +161,9 @@ export async function fbPull(f: Fetch, page: { id: string; token: string }, sinc
       }
     }
   }
+  // Lúc đang lỗi, Meta còn trả số 0 giả cho ngày vốn có số: không tin các số 0 đó.
+  if (failed.size) for (const m of ["views", "engagement", "page_views"]) daily[m] = daily[m]!.filter(([, v]) => v !== 0);
+  const viewsDown = failed.has("page_media_view");
   const viewDays = daily.views!.map(([d]) => d).sort();
   const dataUntil = viewDays.at(-1) ?? "";
 
@@ -163,7 +185,8 @@ export async function fbPull(f: Fetch, page: { id: string; token: string }, sinc
   // 3. Lượt xem từng bài (bài trong khoảng lấy số), 4 lượt gọi song song.
   const inWindow = raw.filter((p) => vnDay(Date.parse(p.created_time)) >= since);
   const views = new Map<string, number | null>();
-  await pool(inWindow, 4, async (p) => {
+  // Lượt xem của trang đang lỗi thì lượt xem từng bài cũng sai (0 giả hoặc lỗi): bỏ qua, giữ số cũ.
+  await pool(viewsDown ? [] : inWindow, 4, async (p) => {
     try {
       const r = await graph<{ data?: { values?: { value?: unknown }[] }[] }>(f, `${p.id}/insights`, { metric: "post_media_view", access_token: tok });
       const v = r.data?.[0]?.values?.[0]?.value;
@@ -214,7 +237,7 @@ export async function fbPull(f: Fetch, page: { id: string; token: string }, sinc
   daily.posts = known.map((d) => [d, postCount.get(d) ?? 0]);
   daily.followers = typeof info.followers_count === "number" ? [[today, info.followers_count]] : [];
 
-  return { daily, posts, followers: info.followers_count ?? null, pageName: info.name ?? "", dataUntil };
+  return { daily, posts, followers: info.followers_count ?? null, pageName: info.name ?? "", dataUntil, missing: [...failed].map((n) => METRIC_LABEL[n] ?? n) };
 }
 
 function firstLine(s?: string): string {

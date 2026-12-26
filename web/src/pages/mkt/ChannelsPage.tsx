@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { Download, Plug } from "lucide-react";
-import { DailyTable, type Kind, NAMES, type Post, RangeBar, TopPosts, csvUrl, useConnections, useMktData, useRange } from "./common";
+import { DailyTable, type Kind, NAMES, dm, type Post, RangeBar, TopPosts, csvUrl, useConnections, useMktData, useRange } from "./common";
 
 const TABS: Kind[] = ["facebook", "youtube", "tiktok", "meta_ads", "pancake"];
 const TAB_LABEL: Partial<Record<Kind, string>> = { pancake: "Lead" };
+
+/** Độ trễ bình thường của từng nền tảng, để người xem khỏi tưởng là lỗi. */
+const LATE: Partial<Record<Kind, string>> = { youtube: "YouTube luôn trễ khoảng 3 ngày", tiktok: "TikTok luôn trễ 1–2 ngày" };
 
 /** Màn Kênh: tab từng kênh, bảng số từng ngày (mới nhất trước) và top bài. */
 export function ChannelsPage({ onGoConnect }: { onGoConnect: () => void }) {
@@ -53,6 +56,13 @@ export function ChannelsPage({ onGoConnect }: { onGoConnect: () => void }) {
                 Xuất CSV
               </a>
             </div>
+            {conn.error && <div className="mkt-err-box">{conn.error}</div>}
+            {conn.dataUntil && conn.dataUntil < range.to && (
+              <p className="muted small">
+                {NAMES[kind]} mới có số tới {dm(conn.dataUntil)}
+                {LATE[kind] ? ` (${LATE[kind]})` : ""}. Ngày chưa có số hiện dấu gạch.
+              </p>
+            )}
             <DailyTable kind={kind} from={range.from} to={range.to} />
           </div>
           {kind !== "pancake" && <div className="card mkt-top">
